@@ -330,3 +330,12 @@ func TestLaunchModeAndBackground(t *testing.T) {
 		t.Errorf("launch:\n got %q\nwant %q", last, want)
 	}
 }
+
+func TestSessionOpenWithoutAgtermctl(t *testing.T) {
+	c, r, clone := setup(t)
+	r.replies[windowList] = reply{code: -1, err: &exec.Error{Name: "agtermctl", Err: exec.ErrNotFound}}
+	open, err := c.SessionOpen(context.Background(), filepath.Join(clone, ".worktrees", "argus-pr-7"))
+	if open || err != nil {
+		t.Fatalf("SessionOpen = %v, %v; want false, nil", open, err)
+	}
+}

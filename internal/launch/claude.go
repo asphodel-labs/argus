@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -135,7 +136,7 @@ func (c *Claude) Launch(ctx context.Context, pr model.PR) (review.Worktree, erro
 	}
 	// Check before the fetch, so that the worktree does not move under
 	// the open review.
-	open, err := c.sessionOpen(ctx, dir)
+	open, err := c.SessionOpen(ctx, dir)
 	if err != nil {
 		return review.Worktree{}, err
 	}
@@ -162,10 +163,11 @@ func (c *Claude) Launch(ctx context.Context, pr model.PR) (review.Worktree, erro
 	return wt, nil
 }
 
-// sessionOpen reports whether a session or a split pane of an open agterm
-// window has its work directory in dir. agterm can give the path with or
-// without the symbolic links resolved, so sessionOpen checks both forms.
-func (c *Claude) sessionOpen(ctx context.Context, dir string) (bool, error) {
+// SessionOpen reports whether a session or a split pane of an open agterm
+// window has its work directory in the PR worktree dir. It returns false
+// if agtermctl is not installed. agterm can give the path with or
+// without the symbolic links resolved, so SessionOpen checks both forms.
+func (c *Claude) SessionOpen(ctx context.Context, dir string) (bool, error) {
 	dirs := []string{dir}
 	// dir can be missing. Its clone exists.
 	clone := filepath.Dir(filepath.Dir(dir))
@@ -183,6 +185,10 @@ func (c *Claude) sessionOpen(ctx context.Context, dir string) (bool, error) {
 		} `json:"result"`
 	}
 	if err := c.agtermJSON(ctx, &windows, "window", "list", "--json"); err != nil {
+		// Without agtermctl, no agterm session can be open.
+		if errors.Is(err, exec.ErrNotFound) {
+			return false, nil
+		}
 		return false, err
 	}
 	for _, w := range windows.Result.Windows {

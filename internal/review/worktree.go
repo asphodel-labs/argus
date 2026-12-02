@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/asphodel-labs/argus/internal/execx"
 	"github.com/asphodel-labs/argus/internal/gh"
@@ -40,6 +41,11 @@ type Worktrees struct {
 	// HTTPS true clones with `gh repo clone`, which uses the gh git
 	// protocol. HTTPS false clones with git over SSH.
 	HTTPS bool
+	// Busy reports whether the PR worktree directory is in use, for
+	// example as the work directory of an open agterm session. Cleanup
+	// keeps a busy worktree, and also a worktree with a Busy error. Nil
+	// means that no worktree is busy.
+	Busy func(ctx context.Context, dir string) (bool, error)
 }
 
 // MissingClone is the error of a repository that has no local clone. The
@@ -405,6 +411,16 @@ func (w *Worktrees) Cleanup(ctx context.Context, states StateFetcher) (CleanupRe
 			res.Dirty = append(res.Dirty, wt.dir)
 			continue
 		}
+		if w.Busy != nil {
+			busy, err := w.Busy(ctx, wt.dir)
+			if err != nil {
+				res.Errs = append(res.Errs, err)
+				continue
+			}
+			if busy {
+				continue
+			}
+		}
 		if _, err := w.git(gitCtx, wt.clone, "worktree", "remove", wt.dir); err != nil {
 			res.Errs = append(res.Errs, err)
 			continue
@@ -412,6 +428,21 @@ func (w *Worktrees) Cleanup(ctx context.Context, states StateFetcher) (CleanupRe
 		res.Removed = append(res.Removed, wt.dir)
 	}
 	return res, nil
+}
+
+// CleanupLoop runs Cleanup at once and then after each interval every,
+// until ctx stops. It drops the results: nothing shows them.
+func (w *Worktrees) CleanupLoop(ctx context.Context, states StateFetcher, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		_, _ = w.Cleanup(ctx, states)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 // cloneRef is a clone directory and its repository.

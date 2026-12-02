@@ -425,7 +425,7 @@ The PR author controls the files of the worktree. So argus runs each git command
 - If a session for the PR is open already, the command prints a message and exits with code 0.
 - If the repository has no clone, the command stops with an error. Open argus and press `p` to clone it.
 
-At the start, argus removes each `argus-pr-*` worktree that has a clean tree and a merged or closed PR. argus never removes a worktree with changes.
+At the start, and then at each `refresh_interval`, argus removes each `argus-pr-*` worktree that has a clean tree and a merged or closed PR. argus never removes a worktree with changes. It also keeps a worktree that is the work directory of an open agterm session, so a review session stays usable if the author merges the PR during the review.
 
 ## State files
 

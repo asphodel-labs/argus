@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/asphodel-labs/argus/internal/gh"
 	"github.com/asphodel-labs/argus/internal/model"
@@ -743,4 +744,80 @@ func TestCleanupCaseInsensitivePath(t *testing.T) {
 	if _, err := os.Stat(wtDir); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("worktree still exists: %v", err)
 	}
+}
+
+// TestCleanupBusy checks that Cleanup keeps a clean worktree of a merged
+// PR while Busy reports it in use or fails.
+func TestCleanupBusy(t *testing.T) {
+	root := t.TempDir()
+	clone := makeClone(t, filepath.Join(root, "acme", "api"))
+	wts := mkdir(t, filepath.Join(clone, ".worktrees"))
+	busy, failed, free := filepath.Join(wts, "argus-pr-1"), filepath.Join(wts, "argus-pr-2"), filepath.Join(wts, "argus-pr-3")
+	r := &fakeRunner{}
+	var list strings.Builder
+	for _, d := range []string{clone, busy, failed, free} {
+		list.WriteString("worktree " + d + "\n\n")
+	}
+	r.set("git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree list --porcelain", reply{stdout: list.String()})
+	states := &fakeStates{states: map[gh.PRRef]gh.PRState{ref(1): gh.PRStateMerged, ref(2): gh.PRStateMerged, ref(3): gh.PRStateClosed}}
+	w := &Worktrees{Runner: r, RepoRoot: root, Busy: func(_ context.Context, dir string) (bool, error) {
+		switch dir {
+		case busy:
+			return true, nil
+		case failed:
+			return false, errors.New("no socket")
+		}
+		return false, nil
+	}}
+	res, err := w.Cleanup(context.Background(), states)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(res.Removed, []string{free}) {
+		t.Fatalf("removed = %q, want only %s", res.Removed, free)
+	}
+	if len(res.Errs) != 1 || !strings.Contains(res.Errs[0].Error(), "no socket") {
+		t.Fatalf("errs = %v", res.Errs)
+	}
+}
+
+// TestCleanupLoop checks that the loop runs Cleanup at once, again after
+// the interval, and stops with the context.
+func TestCleanupLoop(t *testing.T) {
+	root := t.TempDir()
+	clone := makeClone(t, filepath.Join(root, "acme", "api"))
+	mkdir(t, filepath.Join(clone, ".worktrees"))
+	r := &fakeRunner{}
+	r.set("git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree list --porcelain",
+		reply{stdout: "worktree " + filepath.Join(clone, ".worktrees", "argus-pr-1") + "\n"})
+	ctx, cancel := context.WithCancel(context.Background())
+	states := &countStates{n: 2, done: cancel}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		(&Worktrees{Runner: r, RepoRoot: root}).CleanupLoop(ctx, states, time.Millisecond)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("CleanupLoop did not stop")
+	}
+	if states.calls != 2 {
+		t.Fatalf("PRStates calls = %d, want 2", states.calls)
+	}
+}
+
+// countStates counts the PRStates calls and calls done at call n. The
+// loop goroutine is the only caller.
+type countStates struct {
+	n, calls int
+	done     func()
+}
+
+func (c *countStates) PRStates(context.Context, []gh.PRRef) (map[gh.PRRef]gh.PRState, error) {
+	c.calls++
+	if c.calls == c.n {
+		c.done()
+	}
+	return nil, nil
 }

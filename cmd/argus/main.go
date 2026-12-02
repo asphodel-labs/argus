@@ -125,11 +125,14 @@ func run() error {
 		_ = p.Run(ctx) // Run returns only the context error.
 	}()
 	cleaned := make(chan struct{})
+	// The cleanup removes only clean worktrees of merged or closed PRs
+	// that no agterm session uses. It runs at the start and then at each
+	// refresh interval, so that a long argus run also removes the
+	// worktrees of PRs that the authors merge later.
+	worktrees.Busy = launcher.SessionOpen
 	go func() {
 		defer close(cleaned)
-		// The start-up cleanup removes only clean worktrees of merged or
-		// closed PRs. The TUI does not show its result.
-		_, _ = worktrees.Cleanup(ctx, client)
+		worktrees.CleanupLoop(ctx, client, cfg.RefreshInterval)
 	}()
 	_, err = tea.NewProgram(m).Run()
 	cancel()
