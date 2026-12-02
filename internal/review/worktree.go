@@ -186,7 +186,7 @@ func (w *Worktrees) Setup(ctx context.Context, pr model.PR) (Worktree, error) {
 	if err != nil {
 		return Worktree{}, err
 	}
-	if !slices.ContainsFunc(listed, func(p string) bool { return resolve(p) == resolve(wt.Dir) }) {
+	if !slices.ContainsFunc(listed, func(p string) bool { return samePath(p, wt.Dir) }) {
 		return Worktree{}, fmt.Errorf("%s exists but is not a worktree of %s", wt.Dir, clone)
 	}
 	clean, err := w.isClean(ctx, wt.Dir)
@@ -469,11 +469,11 @@ func (w *Worktrees) prWorktrees(ctx context.Context, clone string, repo model.Re
 	if err != nil {
 		return nil, err
 	}
-	parent := resolve(filepath.Join(clone, worktreesDir))
+	parent := filepath.Join(clone, worktreesDir)
 	var out []prWorktree
 	for _, path := range listed {
 		m := worktreeName.FindStringSubmatch(filepath.Base(path))
-		if m == nil || resolve(filepath.Dir(path)) != parent {
+		if m == nil || !samePath(filepath.Dir(path), parent) {
 			continue
 		}
 		n, err := strconv.Atoi(m[1])
@@ -539,6 +539,20 @@ func (w *Worktrees) run(ctx context.Context, name string, args ...string) (strin
 		return "", fmt.Errorf("%s exited with code %d: %s", cmd, code, strings.TrimSpace(stderr))
 	}
 	return stdout, nil
+}
+
+// samePath reports whether the paths a and b name the same file. If both
+// exist, it compares the files. So it also matches two paths that differ
+// only in the letter case on a case-insensitive file system, for example
+// a clone at backend that git lists as Backend. If a path does not exist,
+// samePath compares the resolved paths.
+func samePath(a, b string) bool {
+	ia, errA := os.Stat(a)
+	ib, errB := os.Stat(b)
+	if errA == nil && errB == nil {
+		return os.SameFile(ia, ib)
+	}
+	return resolve(a) == resolve(b)
 }
 
 // resolve returns the absolute path with the symbolic links resolved. It

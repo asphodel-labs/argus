@@ -711,3 +711,36 @@ func TestWorktreeRealGit(t *testing.T) {
 		t.Fatalf("worktree still exists: %v", err)
 	}
 }
+
+// TestCleanupCaseInsensitivePath checks a clone at acme/api whose worktree
+// git lists under acme/API. This happens on a case-insensitive file system
+// when the config or the GitHub name has another letter case than the
+// directory. The test skips on a case-sensitive file system.
+func TestCleanupCaseInsensitivePath(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	tmp := t.TempDir()
+	root := filepath.Join(tmp, "src")
+	clone := mkdir(t, filepath.Join(root, "acme", "api"))
+	if _, err := os.Stat(filepath.Join(root, "acme", "API")); err != nil {
+		t.Skip("the file system is case-sensitive")
+	}
+	gitRun(t, clone, "init", "-q", "-b", "main")
+	gitRun(t, clone, "commit", "-q", "--allow-empty", "-m", "base")
+	wtDir := filepath.Join(root, "acme", "API", ".worktrees", "argus-pr-7")
+	gitRun(t, clone, "worktree", "add", "-q", "--detach", wtDir)
+
+	w := &Worktrees{Runner: gitExec{t}, RepoRoot: root}
+	states := &fakeStates{states: map[gh.PRRef]gh.PRState{{Owner: "acme", Repo: "api", Number: 7}: gh.PRStateMerged}}
+	res, err := w.Cleanup(context.Background(), states)
+	if err != nil || len(res.Errs) != 0 {
+		t.Fatalf("Cleanup = %+v, %v", res, err)
+	}
+	if len(res.Removed) != 1 {
+		t.Fatalf("removed = %q, want the API worktree", res.Removed)
+	}
+	if _, err := os.Stat(wtDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("worktree still exists: %v", err)
+	}
+}
