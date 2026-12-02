@@ -118,8 +118,11 @@ type Options struct {
 	// OpenCommand is the command that opens a URL. It is "open" on macOS
 	// and "xdg-open" on other systems when empty.
 	OpenCommand string
-	Styles      Styles
-	Keys        KeyMap
+	// AutoLoadDelay is the time that the list cursor stays on an uncached
+	// PR before the detail pane loads it. Zero disables the auto load.
+	AutoLoadDelay time.Duration
+	Styles        Styles
+	Keys          KeyMap
 	// Me is the login of the user. It drives the derived PR status.
 	Me string
 	// BotLogins are the logins that the bot filter counts as bots.
@@ -163,6 +166,8 @@ type Model struct {
 	// cursorID is the ID of the PR under the list cursor at the last
 	// followCursor step, or "" for a row that is not a PR row.
 	cursorID string
+	// autoLoadDelay is Options.AutoLoadDelay.
+	autoLoadDelay time.Duration
 
 	// notifying is true while a Notifier.Process call runs. The calls run
 	// one at a time and in order. pendingNotify is the newest snapshot that
@@ -194,29 +199,30 @@ func New(opts Options) (*Model, error) {
 		openCmd = openCommand()
 	}
 	m := &Model{
-		ctx:       ctx,
-		github:    opts.GitHub,
-		searcher:  opts.Search,
-		orgs:      opts.Orgs,
-		merges:    opts.Merges,
-		runner:    opts.Runner,
-		cloner:    opts.Cloner,
-		reviewer:  opts.Reviewer,
-		launcher:  opts.Launcher,
-		commands:  opts.Commands,
-		commander: opts.Commander,
-		logViewer: opts.LogViewer,
-		openCmd:   openCmd,
-		pbcopy:    runtime.GOOS == "darwin",
-		poller:    opts.Poller,
-		notifier:  opts.Notifier,
-		detailer:  opts.Detail,
-		styles:    opts.Styles,
-		keys:      keys,
-		width:     80,
-		height:    24,
-		list:      newListPane(opts.Me, opts.BotLogins, opts.Now),
-		detail:    newDetailPane(opts.Me, opts.Now, opts.Styles),
+		ctx:           ctx,
+		github:        opts.GitHub,
+		searcher:      opts.Search,
+		orgs:          opts.Orgs,
+		merges:        opts.Merges,
+		runner:        opts.Runner,
+		cloner:        opts.Cloner,
+		reviewer:      opts.Reviewer,
+		launcher:      opts.Launcher,
+		commands:      opts.Commands,
+		commander:     opts.Commander,
+		logViewer:     opts.LogViewer,
+		openCmd:       openCmd,
+		autoLoadDelay: opts.AutoLoadDelay,
+		pbcopy:        runtime.GOOS == "darwin",
+		poller:        opts.Poller,
+		notifier:      opts.Notifier,
+		detailer:      opts.Detail,
+		styles:        opts.Styles,
+		keys:          keys,
+		width:         80,
+		height:        24,
+		list:          newListPane(opts.Me, opts.BotLogins, opts.Now),
+		detail:        newDetailPane(opts.Me, opts.Now, opts.Styles),
 
 		reviewing: map[string]bool{},
 	}
@@ -281,7 +287,9 @@ func (m *Model) Init() tea.Cmd {
 // snapshot.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.update(msg)
-	m.followCursor()
+	if load := m.followCursor(); load != nil {
+		cmd = tea.Batch(cmd, load)
+	}
 	if sync := m.syncDetail(); sync != nil {
 		cmd = tea.Batch(cmd, sync)
 	}
@@ -323,6 +331,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 	case detailLoadedMsg:
 		m.detail.loaded(msg)
+	case autoLoadMsg:
+		return m.autoLoad(msg.id)
 	case clearMessageMsg:
 		m.status.clearMessage(msg.id)
 	case commandLineMsg:
@@ -439,7 +449,9 @@ func (m *Model) handlePoller(u poller.Update) tea.Cmd {
 	// The new rows can put the cursor on another PR. The pane follows the
 	// cursor before the cache drop, so that the reload goes to the PR that
 	// the pane shows after the refresh.
-	m.followCursor()
+	if load := m.followCursor(); load != nil {
+		cmds = append(cmds, load)
+	}
 	if full && m.detail.dropCache() {
 		cmds = append(cmds, m.reloadShown())
 	}

@@ -17,7 +17,7 @@ import (
 // PageSize is the number of PRs in one search page. A page of 20 costs 11
 // rate limit points; a page of 100 costs 54. The cost depends on the
 // requested size, not on the result size (measured on 2026-11-16).
-const PageSize = 20
+const PageSize = 50
 
 // Search queries for the "needs my review" scope.
 const (

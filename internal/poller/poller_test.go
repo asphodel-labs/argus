@@ -537,7 +537,7 @@ func TestKeptPageCount(t *testing.T) {
 	g.notif = notModified(time.Hour)
 	org := Scope{Kind: ScopeOrg, Org: "acme"}
 	q := "is:pr is:open org:acme sort:updated-desc"
-	g.totals[q] = 50
+	g.totals[q] = 125
 	h := start(t, g, Options{Orgs: []string{"acme"}})
 
 	section := func(s *Snapshot) Section {
@@ -549,33 +549,33 @@ func TestKeptPageCount(t *testing.T) {
 		t.Fatalf("no section %v", org)
 		return Section{}
 	}
-	if sec := section(h.snapshot()); len(sec.PRs) != 20 || sec.Total != 50 {
-		t.Fatalf("start: %d PRs of %d, want 20 of 50", len(sec.PRs), sec.Total)
+	if sec := section(h.snapshot()); len(sec.PRs) != 50 || sec.Total != 125 {
+		t.Fatalf("start: %d PRs of %d, want 50 of 125", len(sec.PRs), sec.Total)
 	}
 	g.takeSearches()
 
 	h.do(func() { h.p.LoadMore(org) })
-	if sec := section(h.snapshot()); len(sec.PRs) != 40 || sec.PRs[39].ID != q+"#39" {
-		t.Fatalf("load more: %d PRs, want 40", len(sec.PRs))
+	if sec := section(h.snapshot()); len(sec.PRs) != 100 || sec.PRs[99].ID != q+"#99" {
+		t.Fatalf("load more: %d PRs, want 100", len(sec.PRs))
 	}
-	if got := g.takeSearches(); fmt.Sprint(got) != fmt.Sprint([]searchCall{{q, "c20"}}) {
+	if got := g.takeSearches(); fmt.Sprint(got) != fmt.Sprint([]searchCall{{q, "c50"}}) {
 		t.Errorf("load more searches = %v", got)
 	}
 	h.wantRefreshes(1)
 
 	// A refresh reads the two loaded pages from the start.
 	h.do(h.p.RefreshNow)
-	if sec := section(h.snapshot()); len(sec.PRs) != 40 {
-		t.Fatalf("refresh: %d PRs, want 40", len(sec.PRs))
+	if sec := section(h.snapshot()); len(sec.PRs) != 100 {
+		t.Fatalf("refresh: %d PRs, want 100", len(sec.PRs))
 	}
-	wantSearches := []searchCall{{q, ""}, {q, "c20"}, {"is:pr is:open user:me sort:updated-desc", ""}}
+	wantSearches := []searchCall{{q, ""}, {q, "c50"}, {"is:pr is:open user:me sort:updated-desc", ""}}
 	if got := g.takeSearches(); fmt.Sprint(got) != fmt.Sprint(wantSearches) {
 		t.Errorf("refresh searches = %v, want %v", got, wantSearches)
 	}
 
 	h.do(func() { h.p.LoadMore(org) })
-	if sec := section(h.snapshot()); len(sec.PRs) != 50 {
-		t.Fatalf("second load more: %d PRs, want 50", len(sec.PRs))
+	if sec := section(h.snapshot()); len(sec.PRs) != 125 {
+		t.Fatalf("second load more: %d PRs, want 125", len(sec.PRs))
 	}
 	g.takeSearches()
 
@@ -594,7 +594,7 @@ func TestLoadMoreSkipsGapAndKeepsBackoff(t *testing.T) {
 	g := newFakeGH()
 	g.notif = notModified(time.Hour)
 	q := "is:pr is:open user:me sort:updated-desc"
-	g.totals[q] = 30
+	g.totals[q] = 75
 	h := start(t, g, Options{})
 	h.snapshot()
 
@@ -608,8 +608,8 @@ func TestLoadMoreSkipsGapAndKeepsBackoff(t *testing.T) {
 	g.set(func(f *fakeGH) { f.searchErr = nil })
 	h.do(func() { h.p.LoadMore(Scope{Kind: ScopePersonal}) })
 	snap := h.snapshot()
-	if got := len(snap.Sections[len(snap.Sections)-1].PRs); got != 30 {
-		t.Errorf("personal PRs = %d, want 30", got)
+	if got := len(snap.Sections[len(snap.Sections)-1].PRs); got != 75 {
+		t.Errorf("personal PRs = %d, want 75", got)
 	}
 	// The failed load more starts no backoff: the next refresh is at the
 	// interval.

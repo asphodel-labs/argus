@@ -897,3 +897,38 @@ func TestDetailTeatestFold(t *testing.T) {
 		t.Fatalf("cur = %d, want 1", m.detail.cur)
 	}
 }
+
+func TestDetailAutoLoadAfterCursorStops(t *testing.T) {
+	a := testPR("A", "acme/api", 1, "First", "alice")
+	b := testPR("B", "acme/api", 2, "Second", "bob")
+	det := &fakeDetailer{prs: map[string]model.PR{"A": a, "B": b}}
+	m := newDetailModel(t, det, fixedNow, detailSnapshot(a, b))
+	m.autoLoadDelay = time.Millisecond
+
+	// Rows: section, group, A, B. Each cursor move starts a timer.
+	_, cmd := m.Update(key("j"))
+	if cmd != nil {
+		t.Fatal("the group row started a timer")
+	}
+	_, cmd = m.Update(key("j"))
+	if cmd == nil {
+		t.Fatal("the cursor on uncached A started no timer")
+	}
+	m.Update(key("j"))
+	// The timer of A ends after the cursor left A: no call.
+	run(m, cmd)
+	if n := det.callCount(); n != 0 {
+		t.Fatalf("calls after a stale timer = %d, want 0", n)
+	}
+	// The timer of B ends with the cursor on B: B loads.
+	run(m, func() tea.Msg { return autoLoadMsg{id: "B"} })
+	if got := detailText(m); !strings.Contains(got, "Second") || det.callCount() != 1 {
+		t.Fatalf("calls %d, detail:\n%s", det.callCount(), got)
+	}
+	// A cached PR starts no timer.
+	press(m, "k")
+	_, cmd = m.Update(key("j"))
+	if cmd != nil {
+		t.Fatal("the cursor on cached B started a timer")
+	}
+}

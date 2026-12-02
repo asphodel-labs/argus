@@ -183,11 +183,12 @@ List pane:
 | `d` | Hide the draft PRs. |
 | `b` | Show all PRs, only bot PRs, or no bot PRs. |
 | `u` | Filter by author. |
-| `m` | Load 20 more PRs in an org or Personal section. |
+| `m` | Load 50 more PRs in an org or Personal section. |
 
 The filter keys `a`, `d`, `b`, and `u` apply to every section except My PRs.
 The detail pane follows the list cursor. On a section, group, or `load more` row, the pane keeps the last PR.
-The cursor keys do not load a PR. The pane shows a loaded detail at once. For a PR with no loaded detail, the pane shows `owner/repo#n  Press enter to load.`
+The pane shows a loaded detail at once. For a PR with no loaded detail, the pane shows `owner/repo#n  Press enter to load.`
+If the cursor stays on that PR for 1 second, the pane loads it.
 `enter` and `space` load the detail. A loaded detail stays until the next full refresh.
 A full refresh drops all loaded details and loads the detail of the shown PR again.
 The list marks the PR in the detail pane with `●`.

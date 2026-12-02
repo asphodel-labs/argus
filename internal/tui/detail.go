@@ -178,29 +178,45 @@ func (m *Model) openPR(pr model.PR) tea.Cmd {
 	return m.fetchDetail(pr)
 }
 
+// autoLoadMsg comes when the auto load delay for the PR with ID id ends.
+type autoLoadMsg struct{ id string }
+
 // followCursor shows the PR under the list cursor in the detail pane when
-// the cursor moves to a new PR. It sends no PRDetail call: an uncached PR
-// shows "Press enter to load.". On a section, group, or footer row the
+// the cursor moves to a new PR. It sends no PRDetail call. For an uncached
+// PR it starts the auto load timer, and the pane shows "Press enter to
+// load." until the timer ends. On a section, group, or footer row the
 // pane keeps the last PR. When the cursor leaves a PR row, the marks of
 // that PR clear.
-func (m *Model) followCursor() {
+func (m *Model) followCursor() tea.Cmd {
 	pr, ok := m.list.Selected()
 	id := ""
 	if ok {
 		id = pr.ID
 	}
 	if id == m.cursorID {
-		return
+		return nil
 	}
 	if m.cursorID != "" {
 		delete(m.list.marks, m.cursorID)
 	}
 	m.cursorID = id
 	if !ok {
-		return
+		return nil
 	}
 	m.detail.selectPR(pr)
 	m.list.opened = pr.ID
+	if m.autoLoadDelay <= 0 || m.detailer == nil || !m.detail.needsFetch(true) {
+		return nil
+	}
+	return tea.Tick(m.autoLoadDelay, func(time.Time) tea.Msg { return autoLoadMsg{id: id} })
+}
+
+// autoLoad loads the PR with ID id if the list cursor is still on it.
+func (m *Model) autoLoad(id string) tea.Cmd {
+	if id != m.cursorID || !m.detail.hasSel || m.detail.sel.ID != id {
+		return nil
+	}
+	return m.openPR(m.detail.sel)
 }
 
 // dropCache clears the cached details, the errors, and the summaries of the
