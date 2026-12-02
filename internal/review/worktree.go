@@ -3,6 +3,7 @@
 package review
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -60,6 +61,9 @@ type Worktree struct {
 	Clone string
 	// Dir is the directory of the worktree.
 	Dir string
+	// Remote is the remote that Setup fetched the PR head and the base
+	// branch from.
+	Remote string
 	// Dirty is true if the worktree has changes. Setup does not move a
 	// dirty worktree to the new head.
 	Dirty bool
@@ -129,6 +133,17 @@ func (w *Worktrees) Clone(ctx context.Context, c *MissingClone) error {
 	return err
 }
 
+// Dir returns the PR worktree directory <clone>/.worktrees/argus-pr-<n>.
+// The directory can be missing. Dir returns a *MissingClone error if the
+// repository has no clone.
+func (w *Worktrees) Dir(pr model.PR) (string, error) {
+	clone, err := w.FindClone(pr.Repo)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(clone, worktreesDir, "argus-pr-"+strconv.Itoa(pr.Number)), nil
+}
+
 // Setup fetches the PR head and the base branch, then adds the PR worktree
 // at <clone>/.worktrees/argus-pr-<n> in detached HEAD state. An existing
 // worktree moves to the PR head only if its tree is clean. Setup returns a
@@ -137,18 +152,22 @@ func (w *Worktrees) Setup(ctx context.Context, pr model.PR) (Worktree, error) {
 	if pr.HeadSHA == "" || pr.BaseRef == "" {
 		return Worktree{}, errors.New("the PR has no head SHA or base branch")
 	}
-	clone, err := w.FindClone(pr.Repo)
+	dir, err := w.Dir(pr)
 	if err != nil {
 		return Worktree{}, err
 	}
-	n := strconv.Itoa(pr.Number)
-	if _, err := w.git(ctx, clone, "fetch", "origin",
-		"refs/pull/"+n+"/head",
-		"+refs/heads/"+pr.BaseRef+":refs/remotes/origin/"+pr.BaseRef); err != nil {
+	clone := filepath.Dir(filepath.Dir(dir))
+	remote, err := w.remote(ctx, clone, pr.Repo)
+	if err != nil {
+		return Worktree{}, err
+	}
+	if _, err := w.git(ctx, clone, "fetch", remote,
+		"refs/pull/"+strconv.Itoa(pr.Number)+"/head",
+		"+refs/heads/"+pr.BaseRef+":refs/remotes/"+remote+"/"+pr.BaseRef); err != nil {
 		return Worktree{}, err
 	}
 
-	wt := Worktree{Clone: clone, Dir: filepath.Join(clone, worktreesDir, "argus-pr-"+n)}
+	wt := Worktree{Clone: clone, Dir: dir, Remote: remote}
 	_, err = os.Stat(wt.Dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		if err := w.excludeWorktrees(ctx, clone); err != nil {
@@ -180,6 +199,87 @@ func (w *Worktrees) Setup(ctx context.Context, pr model.PR) (Worktree, error) {
 	}
 	_, err = w.git(ctx, wt.Dir, "checkout", "--detach", pr.HeadSHA)
 	return wt, err
+}
+
+// remoteURL matches a remote URL of a GitHub repository, for example
+// git@github.com:acme/api.git or https://github.com/acme/api.
+var remoteURL = regexp.MustCompile(`(?:^|[@/])github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?/?$`)
+
+// remote returns the remote of the clone whose URL points at
+// github.com/<owner>/<repo>. After `gh repo fork`, origin is the fork and
+// the base repository is another remote. origin wins if more than one
+// remote matches. remote returns "origin" if no remote matches, for
+// example for a URL with an SSH host alias.
+func (w *Worktrees) remote(ctx context.Context, clone string, repo model.Repo) (string, error) {
+	stdout, _, code, err := w.Runner.Run(ctx, "git", append(safeGit(clone), "config", "--get-regexp", `^remote\..*\.url$`)...)
+	if err != nil {
+		return "", fmt.Errorf("run git config: %w", err)
+	}
+	// git config exits with code 1 if no key matches.
+	if code != 0 && code != 1 {
+		return "", fmt.Errorf("git config --get-regexp exited with code %d", code)
+	}
+	found := ""
+	for line := range strings.SplitSeq(stdout, "\n") {
+		key, url, ok := strings.Cut(strings.TrimSpace(line), " ")
+		if !ok {
+			continue
+		}
+		m := remoteURL.FindStringSubmatch(url)
+		if m == nil || !strings.EqualFold(m[1], repo.Owner) || !strings.EqualFold(m[2], repo.Name) {
+			continue
+		}
+		name := strings.TrimSuffix(strings.TrimPrefix(key, "remote."), ".url")
+		if found == "" || name == "origin" {
+			found = name
+		}
+	}
+	if found == "" {
+		return "origin", nil
+	}
+	return found, nil
+}
+
+// miseFiles are the git pathspecs of the mise config files.
+var miseFiles = []string{"*mise.toml", "*mise.*.toml", "*.tool-versions"}
+
+// TrustMise sets the mise trust of each mise config file of the worktree.
+// mise asks to trust each config file of a new worktree. The PR author
+// controls these files, and mise runs their env templates and hooks. So
+// TrustMise trusts a file only if it is the same as the file at the same
+// path in the clone. It removes the trust from a file that differs, so
+// that a trust from an older commit goes. TrustMise does nothing if mise
+// cannot start. It ignores a failed mise command.
+func (w *Worktrees) TrustMise(ctx context.Context, wt Worktree) error {
+	out, err := w.git(ctx, wt.Dir, append([]string{"ls-files", "-z", "--"}, miseFiles...)...)
+	if err != nil {
+		return err
+	}
+	for f := range strings.SplitSeq(out, "\x00") {
+		if f == "" {
+			continue
+		}
+		path := filepath.Join(wt.Dir, f)
+		args := []string{"trust", "--quiet", path}
+		if !sameFile(filepath.Join(wt.Clone, f), path) {
+			args = []string{"trust", "--untrust", "--quiet", path}
+		}
+		if _, _, _, err := w.Runner.Run(ctx, "mise", args...); err != nil {
+			return nil // mise is not installed.
+		}
+	}
+	return nil
+}
+
+// sameFile reports whether the files a and b exist and have the same
+// content.
+func sameFile(a, b string) bool {
+	da, err := os.ReadFile(a)
+	if err != nil {
+		return false
+	}
+	db, err := os.ReadFile(b)
+	return err == nil && bytes.Equal(da, db)
 }
 
 // excludeWorktrees appends the line ".worktrees/" to the info/exclude file
@@ -227,15 +327,15 @@ func (w *Worktrees) excludeWorktrees(ctx context.Context, clone string) error {
 	return err
 }
 
-// MergeBase returns the merge base of origin/<base> and headSha.
-func (w *Worktrees) MergeBase(ctx context.Context, worktree, base, headSha string) (string, error) {
-	out, err := w.git(ctx, worktree, "merge-base", "origin/"+base, headSha)
+// MergeBase returns the merge base of <remote>/<base> and headSha.
+func (w *Worktrees) MergeBase(ctx context.Context, worktree, remote, base, headSha string) (string, error) {
+	out, err := w.git(ctx, worktree, "merge-base", remote+"/"+base, headSha)
 	if err != nil {
 		return "", err
 	}
 	sha := strings.TrimSpace(out)
 	if sha == "" {
-		return "", fmt.Errorf("git merge-base origin/%s %s returned no commit", base, headSha)
+		return "", fmt.Errorf("git merge-base %s/%s %s returned no commit", remote, base, headSha)
 	}
 	return sha, nil
 }
@@ -415,9 +515,17 @@ func (w *Worktrees) isClean(ctx context.Context, dir string) (bool, error) {
 	return strings.TrimSpace(out) == "", nil
 }
 
-// git runs git in dir.
+// git runs git in dir with safeGit.
 func (w *Worktrees) git(ctx context.Context, dir string, args ...string) (string, error) {
-	return w.run(ctx, "git", append([]string{"-C", dir}, args...)...)
+	return w.run(ctx, "git", append(safeGit(dir), args...)...)
+}
+
+// safeGit returns the first git arguments for a command in dir. The PR
+// author controls the files of a PR worktree. A relative core.hooksPath
+// (for example .githooks) or core.fsmonitor of the clone resolves in the
+// worktree. So each git command runs with no hooks and no fsmonitor.
+func safeGit(dir string) []string {
+	return []string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-C", dir}
 }
 
 // run runs the command and turns a non-zero exit code into an error.

@@ -23,17 +23,28 @@ type reply struct {
 }
 
 // fakeRunner records each command as its argument list. It returns the
-// reply for the command name, or an empty success.
+// reply for the full command line, else the reply for the command name,
+// else an empty success.
 type fakeRunner struct {
 	calls   [][]string
 	replies map[string]reply
 }
 
 func (f *fakeRunner) Run(_ context.Context, name string, args ...string) (string, string, int, error) {
-	f.calls = append(f.calls, append([]string{name}, args...))
-	r := f.replies[name]
+	call := append([]string{name}, args...)
+	f.calls = append(f.calls, call)
+	r, ok := f.replies[strings.Join(call, " ")]
+	if !ok {
+		r = f.replies[name]
+	}
 	return r.stdout, r.stderr, r.code, r.err
 }
+
+// windowList is the agtermctl call that lists the windows.
+const windowList = "agtermctl window list --json"
+
+// git is the start of a git call of the worktree code.
+const git = "git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "
 
 func testPR() model.PR {
 	return model.PR{
@@ -62,7 +73,7 @@ func setup(t *testing.T) (c *Claude, r *fakeRunner, clone string) {
 	if err := os.MkdirAll(filepath.Join(clone, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r = &fakeRunner{}
+	r = &fakeRunner{replies: map[string]reply{windowList: {stdout: `{"result":{"windows":[]}}`}}}
 	return &Claude{
 		Worktrees: &review.Worktrees{Runner: r, RepoRoot: root},
 		Runner:    r,
@@ -74,7 +85,7 @@ func setup(t *testing.T) (c *Claude, r *fakeRunner, clone string) {
 
 // fishCommand is the --command value for the default test PR with the fish
 // login shell and the Homebrew claude.
-const fishCommand = `'/opt/homebrew/bin/fish' -lc ''\''/opt/homebrew/bin/claude'\'' '\''/pr https://github.com/acme/api/pull/7'\'''`
+const fishCommand = `'/opt/homebrew/bin/fish' -lc ''\''/opt/homebrew/bin/claude'\'' '\''--setting-sources'\'' '\''user'\'' '\''--strict-mcp-config'\'' '\''/pr https://github.com/acme/api/pull/7'\'''`
 
 func TestCommand(t *testing.T) {
 	c := &Claude{Getenv: env(nil)}
@@ -84,7 +95,7 @@ func TestCommand(t *testing.T) {
 	}
 	want := []string{"session", "new", "--workspace-name", "reviews", "--create-workspace",
 		"--cwd", "/src/acme/api/.worktrees/argus-pr-7", "--name", "api#7",
-		"--command", `'/bin/zsh' -lc ''\''claude'\'' '\''/pr https://github.com/acme/api/pull/7'\'''`}
+		"--command", `'/bin/zsh' -lc ''\''claude'\'' '\''--setting-sources'\'' '\''user'\'' '\''--strict-mcp-config'\'' '\''/pr https://github.com/acme/api/pull/7'\'''`}
 	if !slices.Equal(args, want) {
 		t.Errorf("empty SHELL args:\n got %q\nwant %q", args, want)
 	}
@@ -139,7 +150,7 @@ func TestClaudeCommandQuoting(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sh -c %q: %v", inner, err)
 	}
-	if want := "/pr " + pr.URL + "\n"; string(out) != want {
+	if want := "--setting-sources\nuser\n--strict-mcp-config\n/pr " + pr.URL + "\n"; string(out) != want {
 		t.Errorf("sh -c inner:\n got %q\nwant %q", out, want)
 	}
 
@@ -150,7 +161,7 @@ func TestClaudeCommandQuoting(t *testing.T) {
 		if err != nil {
 			t.Fatalf("fish -c %q: %v", inner, err)
 		}
-		if want := "/pr " + pr.URL + "\n"; string(out) != want {
+		if want := "--setting-sources\nuser\n--strict-mcp-config\n/pr " + pr.URL + "\n"; string(out) != want {
 			t.Errorf("fish -c inner:\n got %q\nwant %q", out, want)
 		}
 	}
@@ -168,7 +179,7 @@ func TestClaudeCommandQuoting(t *testing.T) {
 
 func TestLaunch(t *testing.T) {
 	c, r, clone := setup(t)
-	r.replies = map[string]reply{"git": {stdout: ".git/info/exclude\n"}}
+	r.replies[git+clone+" rev-parse --git-path info/exclude"] = reply{stdout: ".git/info/exclude\n"}
 	wt, err := c.Launch(context.Background(), testPR())
 	if err != nil {
 		t.Fatal(err)
@@ -177,22 +188,25 @@ func TestLaunch(t *testing.T) {
 	if wt.Dir != wtDir || wt.ExcludeErr != nil {
 		t.Errorf("worktree = %+v", wt)
 	}
-	if len(r.calls) != 4 {
-		t.Fatalf("calls = %q", r.calls)
+	var got []string
+	for _, call := range r.calls[:len(r.calls)-1] {
+		got = append(got, strings.Join(call, " "))
 	}
-	if got := strings.Join(r.calls[0], " "); got != "git -C "+clone+" fetch origin refs/pull/7/head +refs/heads/main:refs/remotes/origin/main" {
-		t.Errorf("fetch = %q", got)
+	wantCalls := []string{
+		windowList,
+		git + clone + ` config --get-regexp ^remote\..*\.url$`,
+		git + clone + " fetch origin refs/pull/7/head +refs/heads/main:refs/remotes/origin/main",
+		git + clone + " rev-parse --git-path info/exclude",
+		git + clone + " worktree add --detach " + wtDir + " abc123",
+		git + wtDir + " ls-files -z -- *mise.toml *mise.*.toml *.tool-versions",
 	}
-	if got := strings.Join(r.calls[1], " "); got != "git -C "+clone+" rev-parse --git-path info/exclude" {
-		t.Errorf("exclude path = %q", got)
-	}
-	if got := strings.Join(r.calls[2], " "); got != "git -C "+clone+" worktree add --detach "+wtDir+" abc123" {
-		t.Errorf("worktree add = %q", got)
+	if !slices.Equal(got, wantCalls) {
+		t.Fatalf("calls:\n got %q\nwant %q", got, wantCalls)
 	}
 	want := []string{"agtermctl", "session", "new", "--workspace-name", "reviews", "--create-workspace",
 		"--cwd", wtDir, "--name", "api#7", "--command", fishCommand}
-	if !slices.Equal(r.calls[3], want) {
-		t.Errorf("launch:\n got %q\nwant %q", r.calls[3], want)
+	if last := r.calls[len(r.calls)-1]; !slices.Equal(last, want) {
+		t.Errorf("launch:\n got %q\nwant %q", last, want)
 	}
 }
 
@@ -229,7 +243,9 @@ func TestLaunchErrors(t *testing.T) {
 		reply map[string]reply
 		want  string
 	}{
-		{"setup fails", map[string]reply{"git": {code: 128, stderr: "fatal: no remote"}}, "fatal: no remote"},
+		{"setup fails", map[string]reply{"git": {code: 128}}, "exited with code 128"},
+		{"window list fails", map[string]reply{windowList: {code: 1, stderr: "no socket"}}, "agtermctl window list --json exited with code 1: no socket"},
+		{"window list bad JSON", map[string]reply{windowList: {stdout: "{"}}, "read the output of agtermctl window list --json"},
 		{"agtermctl cannot start", map[string]reply{"agtermctl": {code: -1, err: errors.New("not found")}}, "run agtermctl: not found"},
 		{"agtermctl exit with stderr", map[string]reply{"agtermctl": {code: 1, stderr: "no socket\n"}}, "agtermctl session new exited with code 1: no socket"},
 		{"agtermctl exit", map[string]reply{"agtermctl": {code: 2}}, "agtermctl session new exited with code 2"},
@@ -237,11 +253,80 @@ func TestLaunchErrors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			c, r, _ := setup(t)
-			r.replies = tt.reply
+			for k, v := range tt.reply {
+				r.replies[k] = v
+			}
 			_, err := c.Launch(context.Background(), testPR())
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("err = %v, want %q", err, tt.want)
 			}
 		})
+	}
+}
+
+func TestLaunchSessionOpen(t *testing.T) {
+	windows := `{"result":{"windows":[{"id":"W1","open":true},{"id":"W2","open":false}]}}`
+	tree := func(cwd, split string) string {
+		return `{"result":{"tree":{"workspaces":[{"sessions":[{"cwd":"/x"},{"cwd":"` + cwd + `","splitCwd":"` + split + `"}]}]}}}`
+	}
+	tests := []struct {
+		name string
+		// tree builds the tree JSON of window W1 from the worktree
+		// directory and its form with the symbolic links resolved.
+		tree func(wtDir, real string) string
+		open bool
+	}{
+		{"cwd", func(wtDir, _ string) string { return tree(wtDir, "") }, true},
+		{"cwd below", func(wtDir, _ string) string { return tree(wtDir+"/web", "") }, true},
+		{"split", func(wtDir, _ string) string { return tree("/y", wtDir) }, true},
+		{"resolved path", func(_, real string) string { return tree(real, "") }, true},
+		{"other PR", func(wtDir, _ string) string { return tree(wtDir+"0", "") }, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, r, clone := setup(t)
+			// The clone path goes through a symbolic link.
+			link := filepath.Join(t.TempDir(), "link")
+			if err := os.Symlink(clone, link); err != nil {
+				t.Fatal(err)
+			}
+			c.Worktrees.Repos = map[string]string{"acme/api": link}
+			wtDir := filepath.Join(link, ".worktrees", "argus-pr-7")
+			real, err := filepath.EvalSymlinks(clone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.replies[windowList] = reply{stdout: windows}
+			r.replies["agtermctl tree --json --window W1"] = reply{stdout: tt.tree(wtDir, filepath.Join(real, ".worktrees", "argus-pr-7"))}
+			_, err = c.Launch(context.Background(), testPR())
+			if tt.open != errors.Is(err, ErrSessionOpen) {
+				t.Fatalf("err = %v, want open %v", err, tt.open)
+			}
+			for _, call := range r.calls {
+				if strings.Join(call, " ") == "agtermctl tree --json --window W2" {
+					t.Fatal("tree call for the closed window")
+				}
+				if tt.open && call[0] == "git" {
+					t.Fatalf("git call %q for an open session", call)
+				}
+			}
+		})
+	}
+}
+
+func TestLaunchModeAndBackground(t *testing.T) {
+	c, r, _ := setup(t)
+	c.SessionID = ""
+	c.Background = true
+	c.Mode = "interactive"
+	wt, err := c.Launch(context.Background(), testPR())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"agtermctl", "session", "new", "--workspace-name", "reviews", "--create-workspace", "--no-select",
+		"--cwd", wt.Dir, "--name", "api#7",
+		"--command", `'/opt/homebrew/bin/fish' -lc ''\''/opt/homebrew/bin/claude'\'' '\''--setting-sources'\'' '\''user'\'' '\''--strict-mcp-config'\'' '\''/pr https://github.com/acme/api/pull/7 interactive'\'''`}
+	if last := r.calls[len(r.calls)-1]; !slices.Equal(last, want) {
+		t.Errorf("launch:\n got %q\nwant %q", last, want)
 	}
 }

@@ -47,6 +47,8 @@ func (m *Model) handleClaudeDone(msg claudeDoneMsg) tea.Cmd {
 		return func() tea.Msg { return CloneNeededMsg{Missing: missing} }
 	case errors.Is(msg.err, launch.ErrNoAgterm):
 		return m.status.SetMessage("Claude launch requires agterm")
+	case errors.Is(msg.err, launch.ErrSessionOpen):
+		return m.status.SetMessage("claude " + ref + ": a session is open already")
 	case msg.err != nil:
 		return m.status.SetMessage("claude " + ref + " failed: " + firstLine(msg.err.Error()))
 	}

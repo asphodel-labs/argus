@@ -115,7 +115,7 @@ func (r *Revdiff) Prepare(ctx context.Context, pr model.PR) (Session, error) {
 	if err != nil {
 		return Session{}, err
 	}
-	base, err := r.Worktrees.MergeBase(ctx, wt.Dir, pr.BaseRef, pr.HeadSHA)
+	base, err := r.Worktrees.MergeBase(ctx, wt.Dir, wt.Remote, pr.BaseRef, pr.HeadSHA)
 	if err != nil {
 		return Session{}, err
 	}

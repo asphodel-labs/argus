@@ -279,7 +279,7 @@ func TestSplitOutsideAndMovedBody(t *testing.T) {
 
 func TestWorktreesHunks(t *testing.T) {
 	r := &fakeRunner{}
-	line := "git -C /wt -c core.quotePath=false diff --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ --find-renames --unified=3 mb head"
+	line := "git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C /wt -c core.quotePath=false diff --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ --find-renames --unified=3 mb head"
 	r.set(line, reply{stdout: testDiff})
 	w := &Worktrees{Runner: r}
 	h, err := w.Hunks(context.Background(), "/wt", "mb", "head")

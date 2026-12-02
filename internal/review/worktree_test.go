@@ -194,12 +194,17 @@ func setupEnv(t *testing.T) (w *Worktrees, r *fakeRunner, clone, wtDir string) {
 	return &Worktrees{Runner: r, RepoRoot: root}, r, clone, filepath.Join(clone, ".worktrees", "argus-pr-7")
 }
 
+// remoteCall is the git call that lists the remote URLs of the clone.
+func remoteCall(clone string) string {
+	return "git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C " + clone + ` config --get-regexp ^remote\..*\.url$`
+}
+
 func fetchCall(clone string) string {
-	return "git -C " + clone + " fetch origin refs/pull/7/head +refs/heads/main:refs/remotes/origin/main"
+	return "git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C " + clone + " fetch origin refs/pull/7/head +refs/heads/main:refs/remotes/origin/main"
 }
 
 func excludeCall(clone string) string {
-	return "git -C " + clone + " rev-parse --git-path info/exclude"
+	return "git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C " + clone + " rev-parse --git-path info/exclude"
 }
 
 func TestSetupNewWorktree(t *testing.T) {
@@ -208,13 +213,14 @@ func TestSetupNewWorktree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if wt != (Worktree{Clone: clone, Dir: wtDir}) {
+	if wt != (Worktree{Clone: clone, Dir: wtDir, Remote: "origin"}) {
 		t.Fatalf("worktree = %+v", wt)
 	}
 	wantCalls(t, r.calls,
+		remoteCall(clone),
 		fetchCall(clone),
 		excludeCall(clone),
-		"git -C "+clone+" worktree add --detach "+wtDir+" abc123",
+		"git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree add --detach "+wtDir+" abc123",
 	)
 	got, err := os.ReadFile(filepath.Join(clone, ".git", "info", "exclude"))
 	if err != nil || string(got) != ".worktrees/\n" {
@@ -238,9 +244,10 @@ func TestSetupExcludeErrorDoesNotStop(t *testing.T) {
 		t.Fatalf("worktree = %+v, want an exclude error", wt)
 	}
 	wantCalls(t, r.calls,
+		remoteCall(clone),
 		fetchCall(clone),
 		excludeCall(clone),
-		"git -C "+clone+" worktree add --detach "+wtDir+" abc123",
+		"git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree add --detach "+wtDir+" abc123",
 	)
 
 	// A failed git rev-parse is also only a warning.
@@ -250,7 +257,7 @@ func TestSetupExcludeErrorDoesNotStop(t *testing.T) {
 	if err != nil || wt.ExcludeErr == nil || !strings.Contains(wt.ExcludeErr.Error(), "not a git repository") {
 		t.Fatalf("Setup = %+v, %v", wt, err)
 	}
-	if last := r.calls[len(r.calls)-1]; last != "git -C "+clone+" worktree add --detach "+wtDir+" abc123" {
+	if last := r.calls[len(r.calls)-1]; last != "git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree add --detach "+wtDir+" abc123" {
 		t.Fatalf("last call = %q, want worktree add", last)
 	}
 }
@@ -331,7 +338,7 @@ func TestExcludeWorktreesLinkedClone(t *testing.T) {
 func TestSetupCleanExisting(t *testing.T) {
 	w, r, clone, wtDir := setupEnv(t)
 	mkdir(t, wtDir)
-	r.set("git -C "+clone+" worktree list --porcelain", reply{stdout: "worktree " + clone + "\nHEAD 111\n\nworktree " + wtDir + "\nHEAD 222\ndetached\n"})
+	r.set("git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree list --porcelain", reply{stdout: "worktree " + clone + "\nHEAD 111\n\nworktree " + wtDir + "\nHEAD 222\ndetached\n"})
 	wt, err := w.Setup(context.Background(), reviewPR())
 	if err != nil {
 		t.Fatal(err)
@@ -340,18 +347,19 @@ func TestSetupCleanExisting(t *testing.T) {
 		t.Fatal("clean worktree marked dirty")
 	}
 	wantCalls(t, r.calls,
+		remoteCall(clone),
 		fetchCall(clone),
-		"git -C "+clone+" worktree list --porcelain",
-		"git -C "+wtDir+" status --porcelain --untracked-files=all",
-		"git -C "+wtDir+" checkout --detach abc123",
+		"git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree list --porcelain",
+		"git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+wtDir+" status --porcelain --untracked-files=all",
+		"git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+wtDir+" checkout --detach abc123",
 	)
 }
 
 func TestSetupDirtyExisting(t *testing.T) {
 	w, r, clone, wtDir := setupEnv(t)
 	mkdir(t, wtDir)
-	r.set("git -C "+clone+" worktree list --porcelain", reply{stdout: "worktree " + wtDir + "\n"})
-	r.set("git -C "+wtDir+" status --porcelain --untracked-files=all", reply{stdout: "?? notes.txt\n"})
+	r.set("git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree list --porcelain", reply{stdout: "worktree " + wtDir + "\n"})
+	r.set("git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+wtDir+" status --porcelain --untracked-files=all", reply{stdout: "?? notes.txt\n"})
 	wt, err := w.Setup(context.Background(), reviewPR())
 	if err != nil {
 		t.Fatal(err)
@@ -369,12 +377,12 @@ func TestSetupDirtyExisting(t *testing.T) {
 func TestSetupExistingDirNotWorktree(t *testing.T) {
 	w, r, clone, wtDir := setupEnv(t)
 	mkdir(t, wtDir)
-	r.set("git -C "+clone+" worktree list --porcelain", reply{stdout: "worktree " + clone + "\n"})
+	r.set("git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree list --porcelain", reply{stdout: "worktree " + clone + "\n"})
 	_, err := w.Setup(context.Background(), reviewPR())
 	if err == nil || !strings.Contains(err.Error(), "is not a worktree") {
 		t.Fatalf("err = %v", err)
 	}
-	wantCalls(t, r.calls, fetchCall(clone), "git -C "+clone+" worktree list --porcelain")
+	wantCalls(t, r.calls, remoteCall(clone), fetchCall(clone), "git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree list --porcelain")
 }
 
 func TestSetupFetchFails(t *testing.T) {
@@ -384,28 +392,28 @@ func TestSetupFetchFails(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "couldn't find remote ref") {
 		t.Fatalf("err = %v", err)
 	}
-	wantCalls(t, r.calls, fetchCall(clone))
+	wantCalls(t, r.calls, remoteCall(clone), fetchCall(clone))
 }
 
 func TestMergeBase(t *testing.T) {
 	r := &fakeRunner{}
-	r.set("git -C /wt merge-base origin/main abc123", reply{stdout: "def456\n"})
+	r.set("git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C /wt merge-base origin/main abc123", reply{stdout: "def456\n"})
 	w := &Worktrees{Runner: r}
-	got, err := w.MergeBase(context.Background(), "/wt", "main", "abc123")
+	got, err := w.MergeBase(context.Background(), "/wt", "origin", "main", "abc123")
 	if err != nil || got != "def456" {
 		t.Fatalf("MergeBase = %q, %v", got, err)
 	}
 
-	r.set("git -C /wt merge-base origin/main abc123", reply{code: 1})
-	if _, err := w.MergeBase(context.Background(), "/wt", "main", "abc123"); err == nil {
+	r.set("git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C /wt merge-base origin/main abc123", reply{code: 1})
+	if _, err := w.MergeBase(context.Background(), "/wt", "origin", "main", "abc123"); err == nil {
 		t.Fatal("no error for exit code 1")
 	}
-	r.set("git -C /wt merge-base origin/main abc123", reply{err: errors.New("no git")})
-	if _, err := w.MergeBase(context.Background(), "/wt", "main", "abc123"); err == nil {
+	r.set("git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C /wt merge-base origin/main abc123", reply{err: errors.New("no git")})
+	if _, err := w.MergeBase(context.Background(), "/wt", "origin", "main", "abc123"); err == nil {
 		t.Fatal("no error for a start failure")
 	}
-	r.set("git -C /wt merge-base origin/main abc123", reply{stdout: "\n"})
-	if _, err := w.MergeBase(context.Background(), "/wt", "main", "abc123"); err == nil {
+	r.set("git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C /wt merge-base origin/main abc123", reply{stdout: "\n"})
+	if _, err := w.MergeBase(context.Background(), "/wt", "origin", "main", "abc123"); err == nil {
 		t.Fatal("no error for empty output")
 	}
 }
@@ -444,8 +452,8 @@ func TestCleanup(t *testing.T) {
 	for _, d := range []string{clone, merged, closedDirty, open, notFound, closedClean, other, outside} {
 		list.WriteString("worktree " + d + "\nHEAD 1\ndetached\n\n")
 	}
-	r.set("git -C "+clone+" worktree list --porcelain", reply{stdout: list.String()})
-	r.set("git -C "+closedDirty+" status --porcelain --untracked-files=all", reply{stdout: " M a.go\n"})
+	r.set("git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree list --porcelain", reply{stdout: list.String()})
+	r.set("git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+closedDirty+" status --porcelain --untracked-files=all", reply{stdout: " M a.go\n"})
 
 	states := &fakeStates{states: map[gh.PRRef]gh.PRState{
 		ref(1): gh.PRStateMerged,
@@ -471,12 +479,12 @@ func TestCleanup(t *testing.T) {
 		t.Fatalf("errs = %v", res.Errs)
 	}
 	wantCalls(t, r.calls,
-		"git -C "+clone+" worktree list --porcelain",
-		"git -C "+merged+" status --porcelain --untracked-files=all",
-		"git -C "+clone+" worktree remove "+merged,
-		"git -C "+closedDirty+" status --porcelain --untracked-files=all",
-		"git -C "+closedClean+" status --porcelain --untracked-files=all",
-		"git -C "+clone+" worktree remove "+closedClean,
+		"git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree list --porcelain",
+		"git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+merged+" status --porcelain --untracked-files=all",
+		"git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree remove "+merged,
+		"git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+closedDirty+" status --porcelain --untracked-files=all",
+		"git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+closedClean+" status --porcelain --untracked-files=all",
+		"git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree remove "+closedClean,
 	)
 }
 
@@ -486,7 +494,7 @@ func TestCleanupOverrideClone(t *testing.T) {
 	mkdir(t, filepath.Join(clone, ".worktrees"))
 	wt := filepath.Join(clone, ".worktrees", "argus-pr-9")
 	r := &fakeRunner{}
-	r.set("git -C "+clone+" worktree list --porcelain", reply{stdout: "worktree " + wt + "\n"})
+	r.set("git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree list --porcelain", reply{stdout: "worktree " + wt + "\n"})
 	states := &fakeStates{states: map[gh.PRRef]gh.PRState{ref(9): gh.PRStateMerged}}
 	w := &Worktrees{Runner: r, RepoRoot: root, Repos: map[string]string{"acme/api": clone}}
 	res, err := w.Cleanup(context.Background(), states)
@@ -504,7 +512,7 @@ func TestCleanupOwnerRootClone(t *testing.T) {
 	mkdir(t, filepath.Join(clone, ".worktrees"))
 	wt := filepath.Join(clone, ".worktrees", "argus-pr-9")
 	r := &fakeRunner{}
-	r.set("git -C "+clone+" worktree list --porcelain", reply{stdout: "worktree " + wt + "\n"})
+	r.set("git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree list --porcelain", reply{stdout: "worktree " + wt + "\n"})
 	// The state lookup uses the owner from the config key, not from the path.
 	states := &fakeStates{states: map[gh.PRRef]gh.PRState{ref(9): gh.PRStateMerged}}
 	w := &Worktrees{Runner: r, RepoRoot: t.TempDir(), Owners: map[string]string{"acme": ownerRoot}}
@@ -533,7 +541,7 @@ func TestCleanupErrors(t *testing.T) {
 	})
 	t.Run("list fails", func(t *testing.T) {
 		r := &fakeRunner{}
-		r.set("git -C "+clone+" worktree list --porcelain", reply{code: 128, stderr: "not a git repository"})
+		r.set("git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree list --porcelain", reply{code: 128, stderr: "not a git repository"})
 		res, err := (&Worktrees{Runner: r, RepoRoot: root}).Cleanup(context.Background(), &fakeStates{})
 		if err != nil || len(res.Errs) != 1 {
 			t.Fatalf("res %+v err %v", res, err)
@@ -542,18 +550,18 @@ func TestCleanupErrors(t *testing.T) {
 	listed := reply{stdout: "worktree " + wt + "\n"}
 	t.Run("states fail", func(t *testing.T) {
 		r := &fakeRunner{}
-		r.set("git -C "+clone+" worktree list --porcelain", listed)
+		r.set("git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree list --porcelain", listed)
 		_, err := (&Worktrees{Runner: r, RepoRoot: root}).Cleanup(context.Background(), &fakeStates{err: errors.New("offline")})
 		if err == nil || !strings.Contains(err.Error(), "offline") {
 			t.Fatalf("err = %v", err)
 		}
-		wantCalls(t, r.calls, "git -C "+clone+" worktree list --porcelain")
+		wantCalls(t, r.calls, "git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree list --porcelain")
 	})
 	merged := &fakeStates{states: map[gh.PRRef]gh.PRState{ref(1): gh.PRStateMerged}}
 	t.Run("status fails", func(t *testing.T) {
 		r := &fakeRunner{}
-		r.set("git -C "+clone+" worktree list --porcelain", listed)
-		r.set("git -C "+wt+" status --porcelain --untracked-files=all", reply{code: 128})
+		r.set("git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree list --porcelain", listed)
+		r.set("git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+wt+" status --porcelain --untracked-files=all", reply{code: 128})
 		res, err := (&Worktrees{Runner: r, RepoRoot: root}).Cleanup(context.Background(), merged)
 		if err != nil || len(res.Errs) != 1 || len(res.Removed) != 0 {
 			t.Fatalf("res %+v err %v", res, err)
@@ -566,8 +574,8 @@ func TestCleanupErrors(t *testing.T) {
 	})
 	t.Run("remove fails", func(t *testing.T) {
 		r := &fakeRunner{}
-		r.set("git -C "+clone+" worktree list --porcelain", listed)
-		r.set("git -C "+clone+" worktree remove "+wt, reply{code: 128, stderr: "contains modified or untracked files"})
+		r.set("git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree list --porcelain", listed)
+		r.set("git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree remove "+wt, reply{code: 128, stderr: "contains modified or untracked files"})
 		res, err := (&Worktrees{Runner: r, RepoRoot: root}).Cleanup(context.Background(), merged)
 		if err != nil || len(res.Errs) != 1 || len(res.Removed) != 0 {
 			t.Fatalf("res %+v err %v", res, err)
@@ -652,7 +660,7 @@ func TestWorktreeRealGit(t *testing.T) {
 	if got := gitRun(t, clone, "status", "--porcelain", "--untracked-files=all"); got != "" {
 		t.Fatalf("clone status = %q, want clean", got)
 	}
-	mb, err := w.MergeBase(ctx, wt.Dir, "main", head1)
+	mb, err := w.MergeBase(ctx, wt.Dir, wt.Remote, "main", head1)
 	if err != nil || mb != base {
 		t.Fatalf("MergeBase = %q, %v; want %s", mb, err, base)
 	}

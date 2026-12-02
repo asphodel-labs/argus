@@ -14,7 +14,7 @@ See `README.md` for the features and `docs/plans/` for the design.
 
 ## Package layout
 
-- `cmd/argus/`: parse the `-config` flag, load the config, connect the packages, start the TUI.
+- `cmd/argus/`: parse the `-config` flag, load the config, connect the packages, start the TUI. `argus pr <url>` runs the `p` launch without the TUI.
 - `internal/config`: load `~/.config/argus/config.toml` and resolve the login with `gh api user`.
 - `internal/execx`: the `Runner` interface for external commands, and `ShellQuote`.
 - `internal/gh`: GraphQL search, PR detail, mutations, and REST calls through go-gh.
@@ -24,7 +24,7 @@ See `README.md` for the features and `docs/plans/` for the design.
 - `internal/state`: the last merge method for each repo.
 - `internal/review`: worktree setup and cleanup, the revdiff overlay, the annotation parser, and the hunk check.
 - `internal/commands`: run the custom commands of the config in the clone, in background or overlay mode.
-- `internal/launch`: the Claude session through `agtermctl session new`.
+- `internal/launch`: the Claude session through `agtermctl session new`, the open-session check, and the PR link parser of `argus pr`.
 - `internal/tui`: the Bubble Tea model, the list and detail panes, the dialogs, and the status bar.
   After each message, `Model.Update` runs `followCursor` and then `syncDetail`. Put a cursor-driven change of the detail pane or the marks there, not in each key handler.
   `m.action` closes its origin dialog on success. A dialog that stays open after an action (for example `ciDialog`) sends its own result message with the dialog pointer. `handleCIRuns` drops a load result for a dialog that is not on the stack. `handleCIAction` keeps an action result for a closed dialog: it shows the result in the status bar and skips the reload.

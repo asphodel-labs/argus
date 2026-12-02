@@ -3,11 +3,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -53,6 +55,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if flag.Arg(0) == "pr" {
+		return runPR(cfg, flag.Args()[1:])
+	}
 	if err := config.ResolveUser(context.Background(), cfg, execx.Exec{}); err != nil {
 		return err
 	}
@@ -81,7 +86,7 @@ func run() error {
 		RefreshInterval: cfg.RefreshInterval,
 		MinRefreshGap:   cfg.MinRefreshGap,
 	})
-	worktrees := &review.Worktrees{Runner: execx.Exec{}, RepoRoot: cfg.RepoRoot, Repos: cfg.Repos, Owners: cfg.Owners, HTTPS: cfg.CloneProtocol == config.CloneHTTPS}
+	worktrees := newWorktrees(cfg)
 	reviewer := &review.Revdiff{
 		Worktrees: worktrees,
 		GitHub:    client,
@@ -132,6 +137,70 @@ func run() error {
 	// Cleanup does not stop a git command halfway, so wait for it.
 	<-cleaned
 	return err
+}
+
+// newWorktrees returns the clone lookup and the worktree setup of cfg.
+func newWorktrees(cfg *config.Config) *review.Worktrees {
+	return &review.Worktrees{Runner: execx.Exec{}, RepoRoot: cfg.RepoRoot, Repos: cfg.Repos, Owners: cfg.Owners, HTTPS: cfg.CloneProtocol == config.CloneHTTPS}
+}
+
+// modeWord matches a /pr review mode: one word.
+var modeWord = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// runPR runs `argus pr [-mode <mode>] <url>`: the launch of the p key for
+// the PR link, from a process outside agterm.
+func runPR(cfg *config.Config, args []string) error {
+	fs := flag.NewFlagSet("pr", flag.ContinueOnError)
+	fs.Usage = func() {
+		fmt.Fprintln(fs.Output(), "usage: argus [-config <path>] pr [-mode <mode>] <url>")
+		fs.PrintDefaults()
+	}
+	mode := fs.String("mode", "", "the /pr review mode, for example interactive; empty makes /pr ask")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		fs.Usage()
+		return errors.New("pr needs one PR link")
+	}
+	if *mode != "" && !modeWord.MatchString(*mode) {
+		return fmt.Errorf("mode %q must be one word", *mode)
+	}
+	repo, n, err := launch.ParseURL(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	client, err := gh.New(api.ClientOptions{})
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+	pr, err := client.PRDetail(ctx, repo.Owner, repo.Name, n)
+	if err != nil {
+		return err
+	}
+	launcher := &launch.Claude{
+		Worktrees:  newWorktrees(cfg),
+		Runner:     execx.Exec{},
+		Bin:        binPath("claude"),
+		Mode:       *mode,
+		Background: true,
+	}
+	wt, err := launcher.Launch(ctx, pr)
+	if errors.Is(err, launch.ErrSessionOpen) {
+		fmt.Fprintf(os.Stderr, "argus: a session for %s is open already\n", pr.URL)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if wt.Dirty {
+		fmt.Fprintf(os.Stderr, "argus: warning: %s has local changes, so argus did not move it to the PR head\n", wt.Dir)
+	}
+	if wt.ExcludeErr != nil {
+		fmt.Fprintln(os.Stderr, "argus: warning:", wt.ExcludeErr)
+	}
+	return nil
 }
 
 // stateDir returns ~/.local/state/argus.

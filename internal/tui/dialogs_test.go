@@ -169,13 +169,16 @@ type fakeRunner struct {
 	code   int
 	stderr string
 	err    error
+	// stdout maps a full command line to its stdout.
+	stdout map[string]string
 }
 
 func (r *fakeRunner) Run(_ context.Context, name string, args ...string) (string, string, int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.calls = append(r.calls, append([]string{name}, args...))
-	return "", r.stderr, r.code, r.err
+	call := append([]string{name}, args...)
+	r.calls = append(r.calls, call)
+	return r.stdout[strings.Join(call, " ")], r.stderr, r.code, r.err
 }
 
 // actionPR is a PR of bob that the user can merge with MERGE or SQUASH.

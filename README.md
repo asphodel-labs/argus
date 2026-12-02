@@ -13,7 +13,7 @@ Hera made him a guardian because some of his eyes were always open. Like him, ar
 - After a refresh, colored marks show the PRs that changed. See [Change marks](#change-marks).
 - The actions are approve, merge, rerun checks, comment, reply, react, and resolve a thread.
 - `v` opens revdiff for the PR in an agterm overlay. argus posts the annotations as one GitHub review.
-- `p` opens a Claude session with `/pr <url>` in a new agterm session.
+- `p` opens a Claude session with `/pr <url>` in a new agterm session. `argus pr <url>` does the same from a shell.
 - The `:` command line converts a PR to a draft, marks it ready, closes it, and runs your custom commands.
 - `y` copies the PR URL.
 - `C` shows the GitHub Actions runs of the default branch of a repo. See [Default-branch CI](#default-branch-ci).
@@ -389,9 +389,11 @@ The two times must be different.
 
 1. argus finds the clone. It uses the `[repos]` path first, then the `[owners]` path `<dir>/<repo>`, then `<repo_root>/<owner>/<repo>`.
 2. If no clone exists, argus asks before it clones the repo. The `clone_protocol` key selects `git clone` over SSH or `gh repo clone`. The clone goes to the first of these paths that the config sets.
-3. argus fetches the PR head and the base branch.
+3. argus fetches the PR head and the base branch from the remote whose URL points at `github.com/<owner>/<repo>`. origin wins if more than one remote matches. If no remote matches, argus uses origin.
 4. argus makes a detached worktree at `<clone>/.worktrees/argus-pr-<n>`. It moves an existing worktree to the new head only if the tree is clean. If the tree has changes, argus keeps the old commit and shows a warning.
 5. Before the first worktree, argus adds `.worktrees/` to the `info/exclude` file of the clone. An error there shows a warning only.
+
+The PR author controls the files of the worktree. So argus runs each git command with no git hooks and no fsmonitor.
 
 `v` then opens revdiff in an agterm overlay on the diff from the merge base to the PR head:
 
@@ -409,7 +411,19 @@ The two times must be different.
 - `ctrl+x` in the review dialog asks for a confirmation, then discards the local annotations and the review file. It does not change GitHub.
 - `esc` does not close the review dialog while the submit runs.
 
-`p` opens a new agterm session in the `reviews` workspace. The session runs `claude '/pr <url>'` in the worktree through your login shell.
+`p` opens a new agterm session in the `reviews` workspace. The session runs `claude --setting-sources user --strict-mcp-config '/pr <url>'` in the worktree through your login shell. `/pr` asks for the review mode.
+
+- If an agterm session already works in the worktree, argus stops before the fetch and shows `a session is open already`.
+- argus trusts a mise config file of the worktree (`mise.toml`, `mise.*.toml`, `.tool-versions`) only if it is the same as the file at the same path in the clone. It removes the trust from a file that differs. argus skips this step if mise is not installed.
+- claude loads only your user settings and starts no MCP server, so the `.claude/settings.json` and `.mcp.json` of the PR do not apply. The `CLAUDE.md` and the `.claude/commands` of the PR still reach claude.
+
+`argus pr [-mode <mode>] <url>` does the same launch from a shell or a script, for example a chat hook:
+
+- The link must be `https://github.com/<owner>/<repo>/pull/<n>`. argus refuses any other text.
+- `-mode` adds the review mode to the prompt, for example `-mode interactive` sends `/pr <url> interactive`. Without `-mode`, `/pr` asks.
+- The command does not need to run in agterm. The new session does not take the focus.
+- If a session for the PR is open already, the command prints a message and exits with code 0.
+- If the repository has no clone, the command stops with an error. Open argus and press `p` to clone it.
 
 At the start, argus removes each `argus-pr-*` worktree that has a clean tree and a merged or closed PR. argus never removes a worktree with changes.
 

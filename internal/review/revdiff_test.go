@@ -149,7 +149,7 @@ func testSession(rd *Revdiff) Session {
 func TestPrepare(t *testing.T) {
 	rd, r, _, clone := revdiffEnv(t)
 	wtDir := filepath.Join(clone, ".worktrees", "argus-pr-7")
-	r.set("git -C "+wtDir+" merge-base origin/main abc123", reply{stdout: "mb1\n"})
+	r.set("git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+wtDir+" merge-base origin/main abc123", reply{stdout: "mb1\n"})
 	pr := reviewPR()
 	pr.Body = "## Why\nbecause"
 	s, err := rd.Prepare(context.Background(), pr)
@@ -157,7 +157,7 @@ func TestPrepare(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Session{
-		PR: pr, Worktree: Worktree{Clone: clone, Dir: wtDir}, HeadSHA: "abc123", MergeBase: "mb1",
+		PR: pr, Worktree: Worktree{Clone: clone, Dir: wtDir, Remote: "origin"}, HeadSHA: "abc123", MergeBase: "mb1",
 		BodyFile:       filepath.Join(rd.StateDir, "pr-acme+api+7.body.md"),
 		AnnotationFile: filepath.Join(rd.StateDir, "pr-acme+api+7.md"),
 		ReviewFile:     filepath.Join(rd.StateDir, "pr-acme+api+7.review.json"),
@@ -170,10 +170,11 @@ func TestPrepare(t *testing.T) {
 		t.Fatalf("body file = %q, %v", got, err)
 	}
 	wantCalls(t, r.calls,
+		remoteCall(clone),
 		fetchCall(clone),
 		excludeCall(clone),
-		"git -C "+clone+" worktree add --detach "+wtDir+" abc123",
-		"git -C "+wtDir+" merge-base origin/main abc123",
+		"git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree add --detach "+wtDir+" abc123",
+		"git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+wtDir+" merge-base origin/main abc123",
 	)
 }
 
@@ -211,7 +212,7 @@ func TestPrepareErrors(t *testing.T) {
 	})
 	t.Run("merge-base fails", func(t *testing.T) {
 		rd, r, _, clone := revdiffEnv(t)
-		r.set("git -C "+filepath.Join(clone, ".worktrees", "argus-pr-7")+" merge-base origin/main abc123", reply{code: 1})
+		r.set("git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+filepath.Join(clone, ".worktrees", "argus-pr-7")+" merge-base origin/main abc123", reply{code: 1})
 		if _, err := rd.Prepare(context.Background(), reviewPR()); err == nil {
 			t.Fatal("no error")
 		}
@@ -294,7 +295,7 @@ const openDiff = `diff --git a/a.go b/a.go
 `
 
 func TestOpenExitCodes(t *testing.T) {
-	diffLine := "git -C /src/acme/api/.worktrees/argus-pr-7 -c core.quotePath=false diff --no-color --no-ext-diff" +
+	diffLine := "git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C /src/acme/api/.worktrees/argus-pr-7 -c core.quotePath=false diff --no-color --no-ext-diff" +
 		" --src-prefix=a/ --dst-prefix=b/ --find-renames --unified=3 mb1 abc123"
 	tests := []struct {
 		name    string

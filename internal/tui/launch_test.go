@@ -75,6 +75,7 @@ func TestClaudeKeyErrors(t *testing.T) {
 		want string
 	}{
 		{"no agterm", launch.ErrNoAgterm, "Claude launch requires agterm"},
+		{"session open", launch.ErrSessionOpen, "claude acme/api#7: a session is open already"},
 		{"launch error", errors.New("agtermctl session new exited with code 1: no socket\nmore"),
 			"claude acme/api#7 failed: agtermctl session new exited with code 1: no socket"},
 	}
@@ -137,16 +138,21 @@ func TestClaudeKeyRunsSetupThenLaunch(t *testing.T) {
 		Bin:       "/bin/claude",
 		Getenv:    func(string) string { return "" },
 	}
+	env.runner.stdout = map[string]string{"agtermctl window list --json": `{"result":{"windows":[]}}`}
 	env.press("p")
 
 	wtDir := filepath.Join(clone, ".worktrees", "argus-pr-7")
+	git := []string{"git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-C"}
 	want := [][]string{
-		{"git", "-C", clone, "fetch", "origin", "refs/pull/7/head", "+refs/heads/main:refs/remotes/origin/main"},
-		{"git", "-C", clone, "rev-parse", "--git-path", "info/exclude"},
-		{"git", "-C", clone, "worktree", "add", "--detach", wtDir, "abc123"},
+		{"agtermctl", "window", "list", "--json"},
+		append(slices.Clone(git), clone, "config", "--get-regexp", `^remote\..*\.url$`),
+		append(slices.Clone(git), clone, "fetch", "origin", "refs/pull/7/head", "+refs/heads/main:refs/remotes/origin/main"),
+		append(slices.Clone(git), clone, "rev-parse", "--git-path", "info/exclude"),
+		append(slices.Clone(git), clone, "worktree", "add", "--detach", wtDir, "abc123"),
+		append(slices.Clone(git), wtDir, "ls-files", "-z", "--", "*mise.toml", "*mise.*.toml", "*.tool-versions"),
 		{"agtermctl", "session", "new", "--workspace-name", "reviews", "--create-workspace",
 			"--cwd", wtDir, "--name", "api#7",
-			"--command", `'/bin/zsh' -lc ''\''/bin/claude'\'' '\''/pr https://github.com/acme/api/pull/7'\'''`},
+			"--command", `'/bin/zsh' -lc ''\''/bin/claude'\'' '\''--setting-sources'\'' '\''user'\'' '\''--strict-mcp-config'\'' '\''/pr https://github.com/acme/api/pull/7'\'''`},
 	}
 	env.runner.mu.Lock()
 	got := env.runner.calls
