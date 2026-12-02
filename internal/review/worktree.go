@@ -435,11 +435,12 @@ func (w *Worktrees) Cleanup(ctx context.Context, states StateFetcher) (CleanupRe
 func (w *Worktrees) CleanupLoop(ctx context.Context, states StateFetcher, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
-	for {
+	// select picks at random if a tick and the stop are both ready, so
+	// the loop also checks ctx before each run.
+	for ctx.Err() == nil {
 		_, _ = w.Cleanup(ctx, states)
 		select {
 		case <-ctx.Done():
-			return
 		case <-t.C:
 		}
 	}
