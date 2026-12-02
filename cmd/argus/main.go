@@ -152,7 +152,7 @@ var modeWord = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 func runPR(cfg *config.Config, args []string) error {
 	fs := flag.NewFlagSet("pr", flag.ContinueOnError)
 	fs.Usage = func() {
-		fmt.Fprintln(fs.Output(), "usage: argus [-config <path>] pr [-mode <mode>] <url>")
+		_, _ = fmt.Fprintln(fs.Output(), "usage: argus [-config <path>] pr [-mode <mode>] <url>")
 		fs.PrintDefaults()
 	}
 	mode := fs.String("mode", "", "the /pr review mode, for example interactive; empty makes /pr ask")
