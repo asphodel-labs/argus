@@ -414,7 +414,7 @@ The PR author controls the files of the worktree. So argus runs each git command
 `p` opens a new agterm session in the `reviews` workspace. The session runs `claude --setting-sources user --strict-mcp-config '/pr <url>'` in the worktree through your login shell. `/pr` asks for the review mode.
 
 - If an agterm session already works in the worktree, argus stops before the fetch and shows `a session is open already`.
-- argus trusts a mise config file of the worktree (`mise.toml`, `mise.*.toml`, `.tool-versions`) only if it is the same as the file at the same path in the clone. It removes the trust from a file that differs. argus skips this step if mise is not installed.
+- argus trusts a mise config file of the worktree (`mise.toml`, `mise.*.toml`, `.tool-versions`) only if the PR does not change it. argus compares the file with the merge base of the base branch and the PR head. It removes the trust from a changed file. argus skips this step if mise is not installed.
 - claude loads only your user settings and starts no MCP server, so the `.claude/settings.json` and `.mcp.json` of the PR do not apply. The `CLAUDE.md` and the `.claude/commands` of the PR still reach claude.
 
 `argus pr [-mode <mode>] <url>` does the same launch from a shell or a script, for example a chat hook:

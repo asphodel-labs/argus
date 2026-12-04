@@ -148,7 +148,7 @@ func (c *Claude) Launch(ctx context.Context, pr model.PR) (review.Worktree, erro
 		return review.Worktree{}, err
 	}
 	// A failed trust only makes mise ask for the trust in the session.
-	_ = c.Worktrees.TrustMise(ctx, wt)
+	_ = c.Worktrees.TrustMise(ctx, wt, pr)
 	name, args := c.Command(pr, wt)
 	_, stderr, code, err := c.Runner.Run(ctx, name, args...)
 	if err != nil {

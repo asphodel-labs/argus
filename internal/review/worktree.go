@@ -3,7 +3,6 @@
 package review
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -252,22 +251,34 @@ var miseFiles = []string{"*mise.toml", "*mise.*.toml", "*.tool-versions"}
 // TrustMise sets the mise trust of each mise config file of the worktree.
 // mise asks to trust each config file of a new worktree. The PR author
 // controls these files, and mise runs their env templates and hooks. So
-// TrustMise trusts a file only if it is the same as the file at the same
-// path in the clone. It removes the trust from a file that differs, so
+// TrustMise trusts a file only if the PR does not change it: the file in
+// the worktree is the same as the file at the merge base of the base
+// branch and the PR head. It removes the trust from a changed file, so
 // that a trust from an older commit goes. TrustMise does nothing if mise
 // cannot start. It ignores a failed mise command.
-func (w *Worktrees) TrustMise(ctx context.Context, wt Worktree) error {
+func (w *Worktrees) TrustMise(ctx context.Context, wt Worktree, pr model.PR) error {
 	out, err := w.git(ctx, wt.Dir, append([]string{"ls-files", "-z", "--"}, miseFiles...)...)
+	if err != nil || out == "" {
+		return err
+	}
+	base, err := w.MergeBase(ctx, wt.Dir, wt.Remote, pr.BaseRef, pr.HeadSHA)
 	if err != nil {
 		return err
 	}
+	// The diff against the work tree also shows local changes of a dirty
+	// worktree.
+	diff, err := w.git(ctx, wt.Dir, append([]string{"diff", "--name-only", "-z", base, "--"}, miseFiles...)...)
+	if err != nil {
+		return err
+	}
+	changed := strings.Split(diff, "\x00")
 	for f := range strings.SplitSeq(out, "\x00") {
 		if f == "" {
 			continue
 		}
 		path := filepath.Join(wt.Dir, f)
 		args := []string{"trust", "--quiet", path}
-		if !sameFile(filepath.Join(wt.Clone, f), path) {
+		if slices.Contains(changed, f) {
 			args = []string{"trust", "--untrust", "--quiet", path}
 		}
 		if _, _, _, err := w.Runner.Run(ctx, "mise", args...); err != nil {
@@ -275,17 +286,6 @@ func (w *Worktrees) TrustMise(ctx context.Context, wt Worktree) error {
 		}
 	}
 	return nil
-}
-
-// sameFile reports whether the files a and b exist and have the same
-// content.
-func sameFile(a, b string) bool {
-	da, err := os.ReadFile(a)
-	if err != nil {
-		return false
-	}
-	db, err := os.ReadFile(b)
-	return err == nil && bytes.Equal(da, db)
 }
 
 // excludeWorktrees appends the line ".worktrees/" to the info/exclude file

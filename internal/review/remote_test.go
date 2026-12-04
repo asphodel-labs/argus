@@ -3,7 +3,6 @@ package review
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"testing"
 )
@@ -49,47 +48,56 @@ func TestSetupRemote(t *testing.T) {
 }
 
 func TestTrustMise(t *testing.T) {
-	root := t.TempDir()
-	clone := mkdir(t, filepath.Join(root, "api"))
-	wtDir := mkdir(t, filepath.Join(clone, ".worktrees", "argus-pr-7"))
-	write := func(path, data string) {
-		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write(filepath.Join(clone, "mise.toml"), "same")
-	write(filepath.Join(wtDir, "mise.toml"), "same")
-	write(filepath.Join(clone, "web", ".tool-versions"), "old")
-	write(filepath.Join(wtDir, "web", ".tool-versions"), "new")
-	write(filepath.Join(wtDir, "new.mise.toml"), "only in the worktree")
+	wtDir := t.TempDir()
+	wt := Worktree{Dir: wtDir, Remote: "origin"}
+	git := "git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C " + wtDir
+	lsFiles := git + " ls-files -z -- *mise.toml *mise.*.toml *.tool-versions"
+	mergeBase := git + " merge-base origin/main abc123"
+	diff := git + " diff --name-only -z base1 -- *mise.toml *mise.*.toml *.tool-versions"
 
 	r := &fakeRunner{}
-	lsFiles := "git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C " + wtDir + " ls-files -z -- *mise.toml *mise.*.toml *.tool-versions"
 	r.set(lsFiles, reply{stdout: "mise.toml\x00web/.tool-versions\x00new.mise.toml\x00"})
+	r.set(mergeBase, reply{stdout: "base1\n"})
+	r.set(diff, reply{stdout: "web/.tool-versions\x00new.mise.toml\x00"})
 	w := &Worktrees{Runner: r}
-	if err := w.TrustMise(context.Background(), Worktree{Clone: clone, Dir: wtDir}); err != nil {
+	if err := w.TrustMise(context.Background(), wt, reviewPR()); err != nil {
 		t.Fatal(err)
 	}
 	wantCalls(t, r.calls,
 		lsFiles,
+		mergeBase,
+		diff,
 		"mise trust --quiet "+filepath.Join(wtDir, "mise.toml"),
 		"mise trust --untrust --quiet "+filepath.Join(wtDir, "web", ".tool-versions"),
 		"mise trust --untrust --quiet "+filepath.Join(wtDir, "new.mise.toml"),
 	)
 
+	// No mise config file: TrustMise stops after ls-files.
+	r = &fakeRunner{}
+	w = &Worktrees{Runner: r}
+	if err := w.TrustMise(context.Background(), wt, reviewPR()); err != nil {
+		t.Fatal(err)
+	}
+	wantCalls(t, r.calls, lsFiles)
+
+	// No merge base: TrustMise trusts no file.
+	r = &fakeRunner{}
+	r.set(lsFiles, reply{stdout: "mise.toml\x00"})
+	r.set(mergeBase, reply{code: 1})
+	w = &Worktrees{Runner: r}
+	if err := w.TrustMise(context.Background(), wt, reviewPR()); err == nil {
+		t.Fatal("no error for a failed merge-base")
+	}
+	wantCalls(t, r.calls, lsFiles, mergeBase)
+
 	// No mise: TrustMise stops after the first mise call with no error.
 	r = &fakeRunner{}
 	r.set(lsFiles, reply{stdout: "mise.toml\x00web/.tool-versions\x00"})
+	r.set(mergeBase, reply{stdout: "base1\n"})
 	r.set("mise trust --quiet "+filepath.Join(wtDir, "mise.toml"), reply{code: -1, err: errors.New("not found")})
 	w = &Worktrees{Runner: r}
-	if err := w.TrustMise(context.Background(), Worktree{Clone: clone, Dir: wtDir}); err != nil {
+	if err := w.TrustMise(context.Background(), wt, reviewPR()); err != nil {
 		t.Fatal(err)
 	}
-	if len(r.calls) != 2 {
-		t.Fatalf("calls = %q, want ls-files and one mise call", r.calls)
-	}
+	wantCalls(t, r.calls, lsFiles, mergeBase, diff, "mise trust --quiet "+filepath.Join(wtDir, "mise.toml"))
 }
