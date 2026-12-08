@@ -171,7 +171,7 @@ func TestPrepare(t *testing.T) {
 	}
 	wantCalls(t, r.calls,
 		remoteCall(clone),
-		fetchCall(clone),
+		ghTokenCall, fetchCall(clone),
 		excludeCall(clone),
 		"git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree add --detach "+wtDir+" abc123",
 		"git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+wtDir+" merge-base origin/main abc123",

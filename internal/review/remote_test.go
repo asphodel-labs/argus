@@ -33,8 +33,8 @@ func TestSetupRemote(t *testing.T) {
 				t.Fatalf("remote = %q, want %q", wt.Remote, tt.want)
 			}
 			fetch := fetchCallTo(clone, tt.want)
-			if r.calls[1] != fetch {
-				t.Fatalf("fetch = %q, want %q", r.calls[1], fetch)
+			if r.calls[2] != fetch {
+				t.Fatalf("fetch = %q, want %q", r.calls[2], fetch)
 			}
 		})
 	}

@@ -204,6 +204,9 @@ func fetchCall(clone string) string {
 	return fetchCallTo(clone, "origin")
 }
 
+// ghTokenCall is the check for a gh token.
+const ghTokenCall = "gh auth token --hostname github.com"
+
 // fetchCallTo is the fetch of PR 7 that updates the base branch of remote.
 func fetchCallTo(clone, remote string) string {
 	return "git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C " + clone +
@@ -226,7 +229,7 @@ func TestSetupNewWorktree(t *testing.T) {
 	}
 	wantCalls(t, r.calls,
 		remoteCall(clone),
-		fetchCall(clone),
+		ghTokenCall, fetchCall(clone),
 		excludeCall(clone),
 		"git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree add --detach "+wtDir+" abc123",
 	)
@@ -253,7 +256,7 @@ func TestSetupExcludeErrorDoesNotStop(t *testing.T) {
 	}
 	wantCalls(t, r.calls,
 		remoteCall(clone),
-		fetchCall(clone),
+		ghTokenCall, fetchCall(clone),
 		excludeCall(clone),
 		"git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree add --detach "+wtDir+" abc123",
 	)
@@ -356,7 +359,7 @@ func TestSetupCleanExisting(t *testing.T) {
 	}
 	wantCalls(t, r.calls,
 		remoteCall(clone),
-		fetchCall(clone),
+		ghTokenCall, fetchCall(clone),
 		"git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree list --porcelain",
 		"git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+wtDir+" status --porcelain --untracked-files=all",
 		"git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+wtDir+" checkout --detach abc123",
@@ -390,7 +393,7 @@ func TestSetupExistingDirNotWorktree(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "is not a worktree") {
 		t.Fatalf("err = %v", err)
 	}
-	wantCalls(t, r.calls, remoteCall(clone), fetchCall(clone), "git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree list --porcelain")
+	wantCalls(t, r.calls, remoteCall(clone), ghTokenCall, fetchCall(clone), "git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "+clone+" worktree list --porcelain")
 }
 
 func TestSetupFetchFails(t *testing.T) {
@@ -400,7 +403,27 @@ func TestSetupFetchFails(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "couldn't find remote ref") {
 		t.Fatalf("err = %v", err)
 	}
-	wantCalls(t, r.calls, remoteCall(clone), fetchCall(clone))
+	wantCalls(t, r.calls, remoteCall(clone), ghTokenCall, fetchCall(clone))
+}
+
+func TestSetupFetchWithoutGHToken(t *testing.T) {
+	for name, rep := range map[string]reply{
+		"not logged in": {code: 1, stderr: "no oauth token found for github.com"},
+		"no gh":         {err: exec.ErrNotFound},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, r, clone, _ := setupEnv(t)
+			r.set(ghTokenCall, rep)
+			if _, err := w.Setup(context.Background(), reviewPR()); err != nil {
+				t.Fatal(err)
+			}
+			fetch := "git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C " + clone +
+				" fetch origin refs/pull/7/head +refs/heads/main:refs/remotes/origin/main"
+			if r.calls[2] != fetch {
+				t.Fatalf("fetch = %q, want %q", r.calls[2], fetch)
+			}
+		})
+	}
 }
 
 func TestMergeBase(t *testing.T) {
@@ -612,6 +635,9 @@ func gitRun(t *testing.T, dir string, args ...string) string {
 type gitExec struct{ t *testing.T }
 
 func (g gitExec) Run(_ context.Context, name string, args ...string) (string, string, int, error) {
+	if name+" "+strings.Join(args, " ") == ghTokenCall {
+		return "token\n", "", 0, nil
+	}
 	if name != "git" {
 		g.t.Fatalf("unexpected command %s %v", name, args)
 	}

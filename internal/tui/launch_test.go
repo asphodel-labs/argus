@@ -146,6 +146,7 @@ func TestClaudeKeyRunsSetupThenLaunch(t *testing.T) {
 	want := [][]string{
 		{"agtermctl", "window", "list", "--json"},
 		append(slices.Clone(git), clone, "config", "--get-regexp", `^remote\..*\.url$`),
+		{"gh", "auth", "token", "--hostname", "github.com"},
 		append(slices.Clone(git), clone, "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential", "fetch", "https://github.com/acme/api.git", "refs/pull/7/head", "+refs/heads/main:refs/remotes/origin/main"),
 		append(slices.Clone(git), clone, "rev-parse", "--git-path", "info/exclude"),
 		append(slices.Clone(git), clone, "worktree", "add", "--detach", wtDir, "abc123"),

@@ -45,7 +45,8 @@ type Worktrees struct {
 	// keeps a busy worktree, and also a worktree with a Busy error. Nil
 	// means that no worktree is busy.
 	Busy func(ctx context.Context, dir string) (bool, error)
-	// FetchURL returns the URL that Setup fetches from. Nil means
+	// FetchURL returns the URL that Setup fetches from with the gh
+	// token. Nil means
 	// https://github.com/<owner>/<repo>.git. Tests give a local repository.
 	FetchURL func(repo model.Repo) string
 }
@@ -169,15 +170,21 @@ func (w *Worktrees) Setup(ctx context.Context, pr model.PR) (Worktree, error) {
 	if err != nil {
 		return Worktree{}, err
 	}
-	// The fetch uses HTTPS with the gh token, not the URL of the remote.
-	// An SSH key in a locked agent stops a fetch that has no terminal,
-	// for example the fetch of `argus pr` from a styx hook. The empty
-	// credential.helper removes the helpers of the user config.
-	if _, err := w.git(ctx, clone,
-		"-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
-		"fetch", w.fetchURL(pr.Repo),
-		"refs/pull/"+strconv.Itoa(pr.Number)+"/head",
-		"+refs/heads/"+pr.BaseRef+":refs/remotes/"+remote+"/"+pr.BaseRef); err != nil {
+	refspecs := []string{
+		"refs/pull/" + strconv.Itoa(pr.Number) + "/head",
+		"+refs/heads/" + pr.BaseRef + ":refs/remotes/" + remote + "/" + pr.BaseRef,
+	}
+	// With a gh token, the fetch uses HTTPS with that token, not the URL
+	// of the remote. An SSH key in a locked agent stops a fetch that has
+	// no terminal, for example the fetch of `argus pr` from a styx hook.
+	// The empty credential.helper removes the helpers of the user config.
+	// Without a gh token, the fetch uses the remote.
+	fetch := append([]string{"fetch", remote}, refspecs...)
+	if w.ghToken(ctx) {
+		fetch = append([]string{"-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
+			"fetch", w.fetchURL(pr.Repo)}, refspecs...)
+	}
+	if _, err := w.git(ctx, clone, fetch...); err != nil {
 		return Worktree{}, err
 	}
 
@@ -215,7 +222,14 @@ func (w *Worktrees) Setup(ctx context.Context, pr model.PR) (Worktree, error) {
 	return wt, err
 }
 
-// fetchURL returns the URL that Setup fetches from.
+// ghToken reports whether gh has a token for github.com. It is false if
+// gh is not installed or not logged in.
+func (w *Worktrees) ghToken(ctx context.Context) bool {
+	_, _, code, err := w.Runner.Run(ctx, "gh", "auth", "token", "--hostname", "github.com")
+	return err == nil && code == 0
+}
+
+// fetchURL returns the URL that Setup fetches from with the gh token.
 func (w *Worktrees) fetchURL(repo model.Repo) string {
 	if w.FetchURL != nil {
 		return w.FetchURL(repo)
