@@ -195,7 +195,7 @@ func TestLaunch(t *testing.T) {
 	wantCalls := []string{
 		windowList,
 		git + clone + ` config --get-regexp ^remote\..*\.url$`,
-		git + clone + " fetch origin refs/pull/7/head +refs/heads/main:refs/remotes/origin/main",
+		git + clone + " -c credential.helper= -c credential.helper=!gh auth git-credential fetch https://github.com/acme/api.git refs/pull/7/head +refs/heads/main:refs/remotes/origin/main",
 		git + clone + " rev-parse --git-path info/exclude",
 		git + clone + " worktree add --detach " + wtDir + " abc123",
 		git + wtDir + " ls-files -z -- *mise.toml *mise.*.toml *.tool-versions",

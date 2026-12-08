@@ -45,6 +45,9 @@ type Worktrees struct {
 	// keeps a busy worktree, and also a worktree with a Busy error. Nil
 	// means that no worktree is busy.
 	Busy func(ctx context.Context, dir string) (bool, error)
+	// FetchURL returns the URL that Setup fetches from. Nil means
+	// https://github.com/<owner>/<repo>.git. Tests give a local repository.
+	FetchURL func(repo model.Repo) string
 }
 
 // MissingClone is the error of a repository that has no local clone. The
@@ -66,8 +69,8 @@ type Worktree struct {
 	Clone string
 	// Dir is the directory of the worktree.
 	Dir string
-	// Remote is the remote that Setup fetched the PR head and the base
-	// branch from.
+	// Remote is the remote whose remote-tracking branch of the base
+	// branch Setup updated.
 	Remote string
 	// Dirty is true if the worktree has changes. Setup does not move a
 	// dirty worktree to the new head.
@@ -166,7 +169,13 @@ func (w *Worktrees) Setup(ctx context.Context, pr model.PR) (Worktree, error) {
 	if err != nil {
 		return Worktree{}, err
 	}
-	if _, err := w.git(ctx, clone, "fetch", remote,
+	// The fetch uses HTTPS with the gh token, not the URL of the remote.
+	// An SSH key in a locked agent stops a fetch that has no terminal,
+	// for example the fetch of `argus pr` from a styx hook. The empty
+	// credential.helper removes the helpers of the user config.
+	if _, err := w.git(ctx, clone,
+		"-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
+		"fetch", w.fetchURL(pr.Repo),
 		"refs/pull/"+strconv.Itoa(pr.Number)+"/head",
 		"+refs/heads/"+pr.BaseRef+":refs/remotes/"+remote+"/"+pr.BaseRef); err != nil {
 		return Worktree{}, err
@@ -204,6 +213,14 @@ func (w *Worktrees) Setup(ctx context.Context, pr model.PR) (Worktree, error) {
 	}
 	_, err = w.git(ctx, wt.Dir, "checkout", "--detach", pr.HeadSHA)
 	return wt, err
+}
+
+// fetchURL returns the URL that Setup fetches from.
+func (w *Worktrees) fetchURL(repo model.Repo) string {
+	if w.FetchURL != nil {
+		return w.FetchURL(repo)
+	}
+	return "https://github.com/" + repo.FullName() + ".git"
 }
 
 // remoteURL matches a remote URL of a GitHub repository, for example

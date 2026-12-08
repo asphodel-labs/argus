@@ -32,8 +32,7 @@ func TestSetupRemote(t *testing.T) {
 			if wt.Remote != tt.want {
 				t.Fatalf("remote = %q, want %q", wt.Remote, tt.want)
 			}
-			fetch := "git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C " + clone + " fetch " + tt.want +
-				" refs/pull/7/head +refs/heads/main:refs/remotes/" + tt.want + "/main"
+			fetch := fetchCallTo(clone, tt.want)
 			if r.calls[1] != fetch {
 				t.Fatalf("fetch = %q, want %q", r.calls[1], fetch)
 			}

@@ -201,7 +201,14 @@ func remoteCall(clone string) string {
 }
 
 func fetchCall(clone string) string {
-	return "git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C " + clone + " fetch origin refs/pull/7/head +refs/heads/main:refs/remotes/origin/main"
+	return fetchCallTo(clone, "origin")
+}
+
+// fetchCallTo is the fetch of PR 7 that updates the base branch of remote.
+func fetchCallTo(clone, remote string) string {
+	return "git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C " + clone +
+		" -c credential.helper= -c credential.helper=!gh auth git-credential fetch https://github.com/acme/api.git" +
+		" refs/pull/7/head +refs/heads/main:refs/remotes/" + remote + "/main"
 }
 
 func excludeCall(clone string) string {
@@ -642,7 +649,7 @@ func TestWorktreeRealGit(t *testing.T) {
 	gitRun(t, origin, "checkout", "-q", "main")
 	gitRun(t, origin, "commit", "-q", "--allow-empty", "-m", "main moves")
 
-	w := &Worktrees{Runner: gitExec{t}, RepoRoot: root}
+	w := &Worktrees{Runner: gitExec{t}, RepoRoot: root, FetchURL: func(model.Repo) string { return origin }}
 	ctx := context.Background()
 	pr := reviewPR()
 	pr.HeadSHA = head1

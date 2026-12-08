@@ -389,7 +389,7 @@ The two times must be different.
 
 1. argus finds the clone. It uses the `[repos]` path first, then the `[owners]` path `<dir>/<repo>`, then `<repo_root>/<owner>/<repo>`.
 2. If no clone exists, argus asks before it clones the repo. The `clone_protocol` key selects `git clone` over SSH or `gh repo clone`. The clone goes to the first of these paths that the config sets.
-3. argus fetches the PR head and the base branch from the remote whose URL points at `github.com/<owner>/<repo>`. origin wins if more than one remote matches. If no remote matches, argus uses origin.
+3. argus fetches the PR head and the base branch from `https://github.com/<owner>/<repo>.git` with the `gh` token (`gh auth git-credential`), so the fetch does not need the SSH key. The base branch goes to the remote-tracking branch of the remote whose URL points at `github.com/<owner>/<repo>`. origin wins if more than one remote matches. If no remote matches, argus uses origin.
 4. argus makes a detached worktree at `<clone>/.worktrees/argus-pr-<n>`. It moves an existing worktree to the new head only if the tree is clean. If the tree has changes, argus keeps the old commit and shows a warning.
 5. Before the first worktree, argus adds `.worktrees/` to the `info/exclude` file of the clone. An error there shows a warning only.
 
