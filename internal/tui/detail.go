@@ -31,6 +31,11 @@ type detailLoadedMsg struct {
 	at time.Time
 }
 
+type detailSummary struct {
+	updatedAt    time.Time
+	inMergeQueue bool
+}
+
 // detailEntry is one cached detail.
 type detailEntry struct {
 	pr model.PR
@@ -66,9 +71,8 @@ type detailPane struct {
 	cache   map[string]detailEntry
 	loading map[string]bool
 	errs    map[string]error
-	// fetchedFor is the UpdatedAt of the summary at the start of the last
-	// call for each PR. A newer summary starts a new call.
-	fetchedFor map[string]time.Time
+	// Summary at the start of the last detail request for each PR.
+	fetchedFor map[string]detailSummary
 
 	sel    model.PR
 	hasSel bool
@@ -102,7 +106,7 @@ func newDetailPane(me string, now func() time.Time, st Styles) detailPane {
 	return detailPane{
 		me: me, now: now, styles: st,
 		cache: map[string]detailEntry{}, loading: map[string]bool{}, errs: map[string]error{},
-		fetchedFor: map[string]time.Time{}, folds: map[string]bool{},
+		fetchedFor: map[string]detailSummary{}, folds: map[string]bool{},
 		cur: -1, width: 20, height: 1, dirty: true,
 	}
 }
@@ -136,9 +140,8 @@ func (d *detailPane) selectPR(pr model.PR) {
 
 // needsFetch reports whether the selected PR needs a PRDetail call. An
 // open (opened true) needs one if the cache has no entry. This includes a
-// PR whose last call failed. Otherwise the PR needs one only if the summary is newer than
-// the summary of the last call, so that a failed call does not repeat on
-// each message.
+// PR whose last call failed. Otherwise refresh on a newer summary or
+// a change in queue membership.
 func (d *detailPane) needsFetch(opened bool) bool {
 	id := d.sel.ID
 	if d.loading[id] {
@@ -148,7 +151,7 @@ func (d *detailPane) needsFetch(opened bool) bool {
 		return true
 	}
 	last, fetched := d.fetchedFor[id]
-	return fetched && d.sel.UpdatedAt.After(last)
+	return fetched && (d.sel.UpdatedAt.After(last.updatedAt) || d.sel.IsInMergeQueue != last.inMergeQueue)
 }
 
 // loaded stores the result of a PRDetail call.
@@ -251,8 +254,7 @@ func (m *Model) reloadShown() tea.Cmd {
 }
 
 // syncDetail gives the opened PR the newest summary from the snapshot. It
-// starts a PRDetail call if the summary is newer than the summary of the
-// last call. A PR that left the snapshot keeps its last summary.
+// refreshes the detail when needed. A PR that left the snapshot keeps its last summary.
 func (m *Model) syncDetail() tea.Cmd {
 	d := &m.detail
 	if !d.hasSel {
@@ -274,7 +276,7 @@ func (m *Model) fetchDetail(pr model.PR) tea.Cmd {
 	d := &m.detail
 	id := pr.ID
 	d.loading[id] = true
-	d.fetchedFor[id] = pr.UpdatedAt
+	d.fetchedFor[id] = detailSummary{updatedAt: pr.UpdatedAt, inMergeQueue: pr.IsInMergeQueue}
 	ctx, det, at := m.ctx, m.detailer, d.now()
 	return func() tea.Msg {
 		p, err := det.PRDetail(ctx, pr.Repo.Owner, pr.Repo.Name, pr.Number)
@@ -487,7 +489,11 @@ func (b *detailBuilder) build(pr model.PR) {
 	if line := peopleLine(pr); line != "" {
 		b.add(line)
 	}
-	b.add("Merge: " + b.mergeLine(pr))
+	merge := b.mergeLine(pr)
+	if pr.IsInMergeQueue && status != model.StatusInMergeQueue {
+		merge += " · " + st.Status[model.StatusInMergeQueue].Render(model.StatusInMergeQueue.String())
+	}
+	b.add("Merge: " + merge)
 	b.stack(pr)
 	b.add("")
 	b.checks(pr)

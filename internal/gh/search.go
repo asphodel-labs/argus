@@ -42,6 +42,7 @@ var searchQuery = `query Search($q: String!, $first: Int!, $after: String) {
         url
         state
         isDraft
+        isInMergeQueue
         mergeable
         reviewDecision
         createdAt
@@ -159,6 +160,7 @@ type prSummaryJSON struct {
 	URL            string     `json:"url"`
 	State          string     `json:"state"`
 	IsDraft        bool       `json:"isDraft"`
+	IsInMergeQueue bool       `json:"isInMergeQueue"`
 	Mergeable      string     `json:"mergeable"`
 	ReviewDecision *string    `json:"reviewDecision"`
 	CreatedAt      time.Time  `json:"createdAt"`
@@ -213,22 +215,23 @@ type prSummaryJSON struct {
 
 func (p prSummaryJSON) pr() model.PR {
 	pr := model.PR{
-		ID:           p.ID,
-		Repo:         model.Repo{Owner: p.Repository.Owner.Login, Name: p.Repository.Name},
-		Number:       p.Number,
-		Title:        p.Title,
-		URL:          p.URL,
-		State:        p.State,
-		Author:       p.Author.actor(),
-		IsDraft:      p.IsDraft,
-		Mergeable:    model.Mergeable(p.Mergeable),
-		HeadSHA:      p.HeadRefOid,
-		BaseRef:      p.BaseRefName,
-		CreatedAt:    p.CreatedAt,
-		UpdatedAt:    p.UpdatedAt,
-		CommentCount: p.Comments.TotalCount,
-		ReviewCount:  p.Reviews.TotalCount,
-		ThreadCount:  p.ReviewThreads.TotalCount,
+		ID:             p.ID,
+		Repo:           model.Repo{Owner: p.Repository.Owner.Login, Name: p.Repository.Name},
+		Number:         p.Number,
+		Title:          p.Title,
+		URL:            p.URL,
+		State:          p.State,
+		Author:         p.Author.actor(),
+		IsDraft:        p.IsDraft,
+		IsInMergeQueue: p.IsInMergeQueue,
+		Mergeable:      model.Mergeable(p.Mergeable),
+		HeadSHA:        p.HeadRefOid,
+		BaseRef:        p.BaseRefName,
+		CreatedAt:      p.CreatedAt,
+		UpdatedAt:      p.UpdatedAt,
+		CommentCount:   p.Comments.TotalCount,
+		ReviewCount:    p.Reviews.TotalCount,
+		ThreadCount:    p.ReviewThreads.TotalCount,
 	}
 	if p.ReviewDecision != nil {
 		pr.ReviewDecision = model.ReviewDecision(*p.ReviewDecision)

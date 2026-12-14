@@ -112,6 +112,7 @@ func NewStyles(overrides map[string]string) (Styles, error) {
 			model.StatusNeedsReply:       fg(ColorReply),
 			model.StatusDraft:            fg(ColorDraft).Faint(true),
 			model.StatusConflict:         fg(ColorConflict),
+			model.StatusInMergeQueue:     fg(ColorPending),
 			model.StatusPendingReview:    fg(ColorPending),
 			model.StatusApproved:         fg(ColorApproved),
 		},

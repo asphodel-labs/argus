@@ -30,6 +30,9 @@ func TestDeriveStatus(t *testing.T) {
 		{"pending no decision ci expected", PR{Rollup: CheckExpected}, StatusPendingReview},
 		{"pending no decision ci green", PR{Rollup: CheckSuccess}, StatusPendingReview},
 		{"pending review required", PR{ReviewDecision: DecisionReviewRequired, Rollup: CheckSuccess}, StatusPendingReview},
+		{"queued with pending checks", PR{IsInMergeQueue: true, Rollup: CheckPending}, StatusInMergeQueue},
+		{"queued and approved", PR{IsInMergeQueue: true, ReviewDecision: DecisionApproved, Rollup: CheckSuccess}, StatusInMergeQueue},
+		{"queued with failed checks", PR{IsInMergeQueue: true, Rollup: CheckFailure}, StatusCIFailed},
 		{"approved ci green", PR{ReviewDecision: DecisionApproved, Rollup: CheckSuccess}, StatusApproved},
 		{"approved no checks", PR{ReviewDecision: DecisionApproved}, StatusApproved},
 
@@ -89,6 +92,7 @@ func TestStatusIconAndString(t *testing.T) {
 		{StatusDraft, "◌", "Draft"},
 		{StatusConflict, "⊘", "Conflict"},
 		{StatusPendingReview, "⏳", "Pending review"},
+		{StatusInMergeQueue, "⇥", "In merge queue"},
 		{StatusApproved, "✓", "Approved"},
 	}
 	for _, tt := range tests {

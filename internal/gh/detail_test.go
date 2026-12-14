@@ -175,11 +175,14 @@ func TestPRDetailNoChecks(t *testing.T) {
 }
 
 func TestPRDetailExternalCheck(t *testing.T) {
-	c, _ := newTestClient(t, func(gqlRequest) reply { return fixture(t, "detail_external_check.json") })
+	c, ft := newTestClient(t, func(gqlRequest) reply { return fixture(t, "detail_external_check.json") })
 
 	pr, err := c.PRDetail(context.Background(), "acme", "web", 9)
 	if err != nil {
 		t.Fatalf("PRDetail: %v", err)
+	}
+	if !strings.Contains(ft.requests()[0].Query, "isInMergeQueue") || !pr.IsInMergeQueue {
+		t.Error("expected PR in the merge queue")
 	}
 	want := []model.Check{
 		{Name: "ci/circleci: build", Status: "COMPLETED", Conclusion: "SUCCESS", App: "circleci-checks",

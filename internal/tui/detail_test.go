@@ -932,3 +932,21 @@ func TestDetailAutoLoadAfterCursorStops(t *testing.T) {
 		t.Fatal("the cursor on cached B started a timer")
 	}
 }
+
+func TestDetailMergeQueueChangesWithoutTimestamp(t *testing.T) {
+	pr := testPR("A", "acme/api", 1, "First", "alice")
+	pr.ReviewDecision = model.DecisionApproved
+	det := &fakeDetailer{prs: map[string]model.PR{"A": pr}}
+	m := newDetailModel(t, det, fixedNow, detailSnapshot(pr))
+	press(m, "j", "j", "enter")
+
+	for _, queued := range []bool{true, false} {
+		pr.IsInMergeQueue = queued
+		det.prs["A"] = pr
+		m.list.setSnapshot(detailSnapshot(pr))
+		run(m, m.syncDetail())
+		if got := detailText(m); strings.Contains(got, "⇥ In merge queue") != queued {
+			t.Fatalf("queued = %v, detail:\n%s", queued, got)
+		}
+	}
+}

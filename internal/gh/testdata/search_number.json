@@ -31,6 +31,7 @@
           "title": "Follow-up to 6505: fix the export retry",
           "url": "https://github.com/globex/Backend/pull/5105",
           "state": "OPEN",
+          "isInMergeQueue": true,
           "isDraft": false,
           "mergeable": "MERGEABLE",
           "reviewDecision": null,

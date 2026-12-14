@@ -130,8 +130,9 @@ The list shows one status for each PR. The first rule that matches gives the sta
 | 💬 | Needs reply | An unresolved thread has a last comment that is not yours. |
 | ◌ | Draft | The PR is a draft. |
 | ⊘ | Conflict | The PR has a merge conflict. |
-| ⏳ | Pending review | No other rule matches. |
+| ⇥ | In merge queue | GitHub has queued the PR for merging. |
 | ✓ | Approved | The PR is APPROVED and CI is green. |
+| ⏳ | Pending review | No other rule matches. |
 
 ## Change marks
 

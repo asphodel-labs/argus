@@ -13,6 +13,7 @@ const (
 	StatusNeedsReply
 	StatusDraft
 	StatusConflict
+	StatusInMergeQueue
 	StatusPendingReview
 	StatusApproved
 )
@@ -30,6 +31,8 @@ func (s Status) Icon() string {
 		return "◌"
 	case StatusConflict:
 		return "⊘"
+	case StatusInMergeQueue:
+		return "⇥"
 	case StatusApproved:
 		return "✓"
 	default:
@@ -50,6 +53,8 @@ func (s Status) String() string {
 		return "Draft"
 	case StatusConflict:
 		return "Conflict"
+	case StatusInMergeQueue:
+		return "In merge queue"
 	case StatusApproved:
 		return "Approved"
 	default:
@@ -73,6 +78,8 @@ func DeriveStatus(pr PR, me string) Status {
 		return StatusDraft
 	case pr.Mergeable == MergeableConflicting:
 		return StatusConflict
+	case pr.IsInMergeQueue:
+		return StatusInMergeQueue
 	case pr.ReviewDecision == DecisionApproved && ciGreen(pr.Rollup):
 		return StatusApproved
 	default:

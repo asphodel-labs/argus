@@ -95,6 +95,7 @@ type PR struct {
 	State          string
 	Author         Actor
 	IsDraft        bool
+	IsInMergeQueue bool
 	Mergeable      Mergeable
 	ReviewDecision ReviewDecision
 	Rollup         CheckState

@@ -12,6 +12,7 @@
         "url": "https://github.com/acme/web/pull/9",
         "body": "Bump.",
         "isDraft": false,
+        "isInMergeQueue": true,
         "mergeable": "UNKNOWN",
         "mergeStateStatus": "UNSTABLE",
         "reviewDecision": "REVIEW_REQUIRED",

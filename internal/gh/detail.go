@@ -44,6 +44,7 @@ var detailQuery = fmt.Sprintf(`query PRDetail($owner: String!, $repo: String!, $
       state
       body
       isDraft
+      isInMergeQueue
       mergeable
       mergeStateStatus
       reviewDecision

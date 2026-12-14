@@ -442,6 +442,9 @@ func TestSearchPRs(t *testing.T) {
 	if len(prs) != 2 || prs[0].Number != 6505 || prs[1].Number != 5105 {
 		t.Fatalf("PRs = %+v", prs)
 	}
+	if !strings.Contains(reqs[0].Query, "isInMergeQueue") || prs[0].IsInMergeQueue || !prs[1].IsInMergeQueue {
+		t.Error("expected only the second PR in the merge queue")
+	}
 	if prs[0].State != "MERGED" || prs[1].State != "OPEN" {
 		t.Errorf("states = %q %q", prs[0].State, prs[1].State)
 	}
