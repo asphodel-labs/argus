@@ -94,10 +94,10 @@ run = 'agtermctl session info --markdown "**{{.Review}}** review · {{.Waiting}}
 - Create: `internal/stats/stats.go`
 - Create: `internal/stats/stats_test.go`
 
-- [ ] add `Counts` (equal to `config.StatsData`, or a type alias of it) and `Count(snap *poller.Snapshot, me string) Counts` with the count rules above
-- [ ] write table-driven tests: a review section, a pending PR, an approved PR, a draft, a CI failed PR, a conflict, a merge queue PR
-- [ ] write tests: a snapshot without the needs-review or my-PRs section gives zero counts
-- [ ] run `make test` - must pass before task 3
+- [x] add `Counts` (equal to `config.StatsData`, or a type alias of it) and `Count(snap *poller.Snapshot, me string) Counts` with the count rules above
+- [x] write table-driven tests: a review section, a pending PR, an approved PR, a draft, a CI failed PR, a conflict, a merge queue PR
+- [x] write tests: a snapshot without the needs-review or my-PRs section gives zero counts
+- [x] run `make test` - must pass before task 3
 
 ### Task 3: Run the hook command on a change of the counts
 
