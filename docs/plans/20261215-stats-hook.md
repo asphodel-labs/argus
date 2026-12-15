@@ -131,10 +131,10 @@ run = 'agtermctl session info --markdown "**{{.Review}}** review · {{.Waiting}}
 - [x] run `make test` - must pass before task 5
 
 ### Task 5: Verify acceptance criteria
-- [ ] verify the three counts and the change rule against the Overview
-- [ ] verify that argus without `[stats_hook]` runs no hook command
-- [ ] run the full test suite: `make test` and `go test -race ./...`
-- [ ] run `make lint`
+- [x] verify the three counts and the change rule against the Overview
+- [x] verify that argus without `[stats_hook]` runs no hook command
+- [x] run the full test suite: `make test` and `go test -race ./...`
+- [x] run `make lint`
 
 ### Task 6: [Final] Update documentation
 - [ ] add `[stats_hook]` to `README.md` with the agterm example and the count rules
