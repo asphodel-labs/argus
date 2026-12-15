@@ -79,6 +79,21 @@ func (s *StatusBar) Render(width int, st Styles) string {
 	return line + strings.Repeat(" ", gap) + right
 }
 
+// errLine returns err on one line. For an errors.Join error, it returns the
+// first line of each joined error, separated by "; ". For any other error,
+// it returns the first line of the error text.
+func errLine(err error) string {
+	j, ok := err.(interface{ Unwrap() []error })
+	if !ok {
+		return firstLine(err.Error())
+	}
+	var parts []string
+	for _, e := range j.Unwrap() {
+		parts = append(parts, errLine(e))
+	}
+	return strings.Join(parts, "; ")
+}
+
 func firstLine(s string) string {
 	if i := strings.IndexByte(s, '\n'); i >= 0 {
 		return s[:i]

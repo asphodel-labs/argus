@@ -99,11 +99,11 @@ func (m *Model) handleActionDone(msg actionDoneMsg) tea.Cmd {
 	}
 	if msg.err != nil {
 		if at < 0 {
-			return m.status.SetMessage(msg.desc + " failed: " + firstLine(msg.err.Error()))
+			return m.status.SetMessage(msg.desc + " failed: " + errLine(msg.err))
 		}
 		msg.origin.failed(msg.err)
 		if at != len(m.dialogs)-1 {
-			return m.status.SetMessage(msg.desc + " failed: " + firstLine(msg.err.Error()))
+			return m.status.SetMessage(msg.desc + " failed: " + errLine(msg.err))
 		}
 		return nil
 	}

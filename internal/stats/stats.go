@@ -4,6 +4,7 @@ package stats
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"text/template"
@@ -54,12 +55,13 @@ type Hook struct {
 	Template *template.Template
 	User     string
 
-	last *Counts // the counts of the last successful run
+	last *Counts // the counts of the last run, nil if that run failed
 }
 
 // Process counts the stats of snap and runs the hook command with sh -c.
-// It skips the run when the last successful run had the same counts.
-// A non-zero exit returns an error, and the next snapshot runs again.
+// It skips the run when the last run succeeded with the same counts.
+// A failed run returns an error and clears the kept counts, so the next
+// snapshot runs again with any counts.
 func (h *Hook) Process(ctx context.Context, snap *poller.Snapshot) error {
 	c := Count(snap, h.User)
 	if h.last != nil && *h.last == c {
@@ -71,8 +73,15 @@ func (h *Hook) Process(ctx context.Context, snap *poller.Snapshot) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, hookTimeout)
 	defer cancel()
+	// A failed run can change the published counts before it fails.
+	h.last = nil
 	_, stderr, code, err := h.Runner.Run(ctx, "sh", "-c", buf.String())
 	if err != nil {
+		// When the timeout kills sh, err is the kill signal, not the
+		// context error. The message must name the timeout.
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return fmt.Errorf("stats hook: timed out after %s: %w", hookTimeout, err)
+		}
 		return fmt.Errorf("stats hook: %w", err)
 	}
 	if code != 0 {

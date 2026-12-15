@@ -59,3 +59,33 @@ func TestExecDeadlineWithChild(t *testing.T) {
 		t.Errorf("Run took %v, want less than 5s", d)
 	}
 }
+
+// TestExecExitWithChild checks that Run waits for a child that keeps the
+// output pipe open after the command exits 0, and keeps its output.
+func TestExecExitWithChild(t *testing.T) {
+	stdout, _, code, err := Exec{}.Run(context.Background(), "/bin/sh", "-c", "(sleep 1.5; echo late) &")
+	if err != nil || code != 0 {
+		t.Fatalf("code = %d, err = %v, want 0 and nil", code, err)
+	}
+	if stdout != "late\n" {
+		t.Errorf("stdout = %q, want %q", stdout, "late\n")
+	}
+}
+
+// TestExecExitWithChildDeadline checks that Run stops to wait for a child
+// soon after the deadline, and returns the exit status of the command.
+func TestExecExitWithChildDeadline(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	stdout, _, code, err := Exec{}.Run(ctx, "/bin/sh", "-c", "echo early; sleep 10 &")
+	if err != nil || code != 0 {
+		t.Fatalf("code = %d, err = %v, want 0 and nil", code, err)
+	}
+	if stdout != "early\n" {
+		t.Errorf("stdout = %q, want %q", stdout, "early\n")
+	}
+	if d := time.Since(start); d >= 5*time.Second {
+		t.Errorf("Run took %v, want less than 5s", d)
+	}
+}

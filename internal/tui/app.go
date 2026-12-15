@@ -34,8 +34,9 @@ type Poller interface {
 	LoadMore(scope poller.Scope)
 }
 
-// Notifier turns a snapshot into desktop notifications. notify.Notifier
-// implements it.
+// Notifier handles each new snapshot off the update loop. notify.Notifier
+// sends the desktop notifications, stats.Hook runs the stats hook, and
+// Notifiers runs a list of notifiers.
 type Notifier interface {
 	Process(ctx context.Context, snap *poller.Snapshot) error
 }
@@ -535,7 +536,7 @@ func (m *Model) handleNotifyDone(err error) tea.Cmd {
 	m.notifying = false
 	var cmds []tea.Cmd
 	if err != nil {
-		cmds = append(cmds, m.status.SetMessage("notify: "+firstLine(err.Error())))
+		cmds = append(cmds, m.status.SetMessage("notify: "+errLine(err)))
 	}
 	if snap := m.pendingNotify; snap != nil {
 		m.pendingNotify = nil

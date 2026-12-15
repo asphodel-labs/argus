@@ -40,7 +40,7 @@
 - A new package `internal/stats` counts the stats from a snapshot and runs the hook command.
 - `stats.Hook` has the method `Process(ctx, snap) error`. This is the same signature as `tui.Notifier`.
 - A small `tui.Notifiers` type runs a list of notifiers in order and joins their errors. `cmd/argus` passes `Notifiers{notifier, hook}` as `Options.Notifier`. The TUI loop does not change: one call at a time, and the status bar shows the errors.
-- The hook runs the command only when the counts change. It keeps the counts of the last successful run. The first snapshot always runs the command.
+- The hook runs the command only when the counts change. It keeps the counts of the last run if that run succeeded. The first snapshot always runs the command.
 
 ## Technical Details
 
@@ -63,9 +63,9 @@ run = 'agtermctl session info --markdown "**{{.Review}}** review · {{.Waiting}}
 
 ### Hook flow (`stats.Hook.Process`)
 1. Count the stats from the snapshot.
-2. If a successful run had the same counts, return nil.
+2. If the last run succeeded with the same counts, return nil.
 3. Render the template, then run `sh -c <line>` through `execx.Runner` with a 30-second timeout. Without the timeout, a hung command keeps `notifying` true, and argus stops all desktop notifications.
-   - The timeout kills only `sh`. For a compound line (`a && b`, a pipe), a child process can keep the stdout pipe open, and `cmd.Wait` blocks. Thus `execx.Exec.Run` must set `cmd.WaitDelay`, so that `Run` returns soon after the kill.
+   - The timeout kills only `sh`. For a compound line (`a && b`, a pipe), a child process can keep the stdout pipe open, and `cmd.Wait` blocks. Thus `execx.Exec.Run` reads the output through its own pipes. When the context is done, it reads for 1 second more, then closes the pipes and returns. The child keeps running after the timeout. The README documents this (revmux round 2). A normal exit with a background child that keeps the pipes open still returns the exit code and a nil error. (Revmux round 1: a global `cmd.WaitDelay` also fired after a normal exit, so it was replaced.)
 4. On exit code 0, keep the counts. On a non-zero exit, return an error with the exit code and stderr. The next snapshot tries again.
 
 ## What Goes Where
@@ -112,7 +112,7 @@ run = 'agtermctl session info --markdown "**{{.Review}}** review · {{.Waiting}}
 - [x] write tests: the same counts again run nothing; changed counts run the command again
 - [x] write tests: a non-zero exit returns an error with stderr, and the next snapshot with the same counts runs again
 - [x] write tests: a runner error returns an error, and the context of the run has a deadline
-- [x] in `internal/execx/runner.go`, set `cmd.WaitDelay` (1 second) in `Exec.Run`
+- [x] in `internal/execx/runner.go`, make `Exec.Run` close the output pipes 1 second after the context is done
 - [x] write a test in `internal/execx/runner_test.go`: `sh -c 'sleep 10 & wait'` with a short context deadline returns in less than 5 seconds
 - [x] run `make test` - must pass before task 4
 

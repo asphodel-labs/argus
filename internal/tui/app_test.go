@@ -392,6 +392,20 @@ func TestNotifierErrorShowsMessage(t *testing.T) {
 	}
 }
 
+// TestNotifierJoinedErrorShowsAll checks that the status bar shows each
+// error of a joined notifier error, not only the first one.
+func TestNotifierJoinedErrorShowsAll(t *testing.T) {
+	m := mustNew(t, Options{Notifier: &fakeNotifier{}, Styles: testStyles(t)})
+	m.notifying = true
+	desktop := errors.Join(errors.New("agtermctl notify: exit 1: no session"), errors.New("agtermctl notify: exit 1: gone"))
+	hook := errors.New("stats hook: exit code 2: line one\nline two")
+	m.Update(notifyDoneMsg{err: errors.Join(desktop, hook)})
+	want := "notify: agtermctl notify: exit 1: no session; agtermctl notify: exit 1: gone; stats hook: exit code 2: line one"
+	if got := m.Status().Message(); got != want {
+		t.Fatalf("message = %q, want %q", got, want)
+	}
+}
+
 func TestNotifiers(t *testing.T) {
 	errA, errB := errors.New("a failed"), errors.New("b failed")
 	a := &fakeNotifier{calls: make(chan *poller.Snapshot, 1), err: errA}

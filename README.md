@@ -475,14 +475,18 @@ argus stops with an error at the start if the template has a syntax error or an 
 
 The count rules:
 
+- `Review` counts each PR of the Needs my review section. The status of the PR has no effect.
 - `Waiting` and `Ready` count the PRs of the My PRs section. The status comes from the rules in [PR status](#pr-status).
-- A PR with CI failed, changes requested, needs reply, a conflict, draft status, or in the merge queue goes into no count.
-- A PR that matches no status rule, for example an approved PR with pending CI, counts as `Waiting`.
+- A PR of the My PRs section with CI failed, changes requested, needs reply, a conflict, draft status, or in the merge queue counts as neither `Waiting` nor `Ready`.
+- A PR of the My PRs section that matches no status rule, for example an approved PR with pending CI, counts as `Waiting`.
 
 argus runs `sh -c` with the template. The command inherits the environment of argus, so `$AGTERM_SESSION_ID` is available.
 argus runs the command on the first refresh and then only when a count changes.
 After a non-zero exit, the status bar shows the exit code and stderr, and argus runs the command again on the next refresh.
-argus stops the command after 30 seconds.
+argus stops the command after 30 seconds and shows the timeout as a failure.
+The timeout stops only `sh`. A child process of a compound command, for example `a && b`, keeps running after the timeout.
+argus also waits for a background child that keeps the output of the command open, for at most 30 seconds.
+To start a background process from the hook, send its output to `/dev/null`.
 
 ## Review flow
 

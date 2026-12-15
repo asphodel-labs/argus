@@ -306,7 +306,7 @@ func (d *reviewDialog) View(width int) string {
 	}
 	lines = append(lines, "", "Event: "+strings.Join(labels, "  "))
 	if d.err != nil {
-		lines = append(lines, ansi.Wrap("Error: "+firstLine(d.err.Error()), width, ""))
+		lines = append(lines, ansi.Wrap("Error: "+errLine(d.err), width, ""))
 	}
 	switch {
 	case d.discarding:

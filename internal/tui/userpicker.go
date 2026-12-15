@@ -300,7 +300,7 @@ func (p *userPicker) View(width int) string {
 	lines = append(lines, "")
 	for _, err := range []error{p.loadErr, p.err} {
 		if err != nil {
-			lines = append(lines, ansi.Wrap("Error: "+firstLine(err.Error()), width, ""))
+			lines = append(lines, ansi.Wrap("Error: "+errLine(err), width, ""))
 		}
 	}
 	if p.sending {

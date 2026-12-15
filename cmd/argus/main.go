@@ -160,8 +160,8 @@ func loadKeymap() (*keymap.Keymap, error) {
 }
 
 // newNotifier returns n, plus the stats hook if cfg has a [stats_hook]
-// table. A nil *stats.Hook must not go into the list: the first snapshot
-// then panics.
+// table. Without the table, cfg.StatsHook is nil, and a hook with a nil
+// Template panics on the first snapshot.
 func newNotifier(cfg *config.Config, n tui.Notifier) tui.Notifier {
 	if cfg.StatsHook == nil {
 		return n
