@@ -3,6 +3,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"runtime"
 	"strings"
 	"time"
@@ -37,6 +38,21 @@ type Poller interface {
 // implements it.
 type Notifier interface {
 	Process(ctx context.Context, snap *poller.Snapshot) error
+}
+
+// Notifiers runs a list of notifiers in order. An error of one item does not
+// stop the next items.
+type Notifiers []Notifier
+
+// Process calls Process of each item with snap and joins the errors.
+func (ns Notifiers) Process(ctx context.Context, snap *poller.Snapshot) error {
+	var errs []error
+	for _, n := range ns {
+		if err := n.Process(ctx, snap); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // Dialog is a modal dialog on the dialog stack. The top dialog gets each

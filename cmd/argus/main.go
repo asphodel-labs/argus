@@ -25,6 +25,7 @@ import (
 	"github.com/asphodel-labs/argus/internal/poller"
 	"github.com/asphodel-labs/argus/internal/review"
 	"github.com/asphodel-labs/argus/internal/state"
+	"github.com/asphodel-labs/argus/internal/stats"
 	"github.com/asphodel-labs/argus/internal/tui"
 )
 
@@ -116,7 +117,7 @@ func run() error {
 		Clones:    worktrees,
 		SessionID: os.Getenv("AGTERM_SESSION_ID"),
 	}
-	m, err := tui.New(tui.Options{Context: ctx, Poller: p, Notifier: notifier, Detail: client, Styles: styles,
+	m, err := tui.New(tui.Options{Context: ctx, Poller: p, Notifier: newNotifier(cfg, notifier), Detail: client, Styles: styles,
 		Search: client, Orgs: cfg.Orgs, GitHub: client, Merges: merges, Runner: execx.Exec{}, Cloner: worktrees, Reviewer: reviewer, Launcher: launcher,
 		Commands: cfg.Commands, Commander: commander, LogViewer: commander,
 		Me: cfg.User, BotLogins: cfg.BotLogins, AutoLoadDelay: time.Second, Keymap: km,
@@ -156,6 +157,16 @@ func loadKeymap() (*keymap.Keymap, error) {
 		return nil, err
 	}
 	return keymap.Load(path)
+}
+
+// newNotifier returns n, plus the stats hook if cfg has a [stats_hook]
+// table. A nil *stats.Hook must not go into the list: the first snapshot
+// then panics.
+func newNotifier(cfg *config.Config, n tui.Notifier) tui.Notifier {
+	if cfg.StatsHook == nil {
+		return n
+	}
+	return tui.Notifiers{n, &stats.Hook{Runner: execx.Exec{}, Template: cfg.StatsHook, User: cfg.User}}
 }
 
 // newWorktrees returns the clone lookup and the worktree setup of cfg.

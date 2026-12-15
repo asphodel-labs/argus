@@ -392,6 +392,30 @@ func TestNotifierErrorShowsMessage(t *testing.T) {
 	}
 }
 
+func TestNotifiers(t *testing.T) {
+	errA, errB := errors.New("a failed"), errors.New("b failed")
+	a := &fakeNotifier{calls: make(chan *poller.Snapshot, 1), err: errA}
+	b := &fakeNotifier{calls: make(chan *poller.Snapshot, 1), err: errB}
+	snap := &poller.Snapshot{}
+	err := Notifiers{a, b}.Process(context.Background(), snap)
+	if got := <-a.calls; got != snap {
+		t.Fatal("first notifier got a different snapshot")
+	}
+	if got := <-b.calls; got != snap {
+		t.Fatal("second notifier got a different snapshot")
+	}
+	if !errors.Is(err, errA) || !errors.Is(err, errB) {
+		t.Fatalf("error = %v, want both errors", err)
+	}
+}
+
+func TestNotifiersNoError(t *testing.T) {
+	a := &fakeNotifier{calls: make(chan *poller.Snapshot, 1)}
+	if err := (Notifiers{a}).Process(context.Background(), &poller.Snapshot{}); err != nil {
+		t.Fatalf("error = %v, want nil", err)
+	}
+}
+
 func TestRefreshKey(t *testing.T) {
 	p := newFakePoller()
 	m := mustNew(t, Options{Poller: p, Styles: testStyles(t)})

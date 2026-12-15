@@ -124,11 +124,11 @@ run = 'agtermctl session info --markdown "**{{.Review}}** review · {{.Waiting}}
 - Modify: `cmd/argus/main.go`
 - Create: `cmd/argus/main_test.go`
 
-- [ ] add `Notifiers []Notifier` with a `Process` method that calls each item in order and returns `errors.Join` of the errors
-- [ ] in `cmd/argus/main.go`, add a function `newNotifier(cfg, n) tui.Notifier`. It returns `n` when `cfg.StatsHook` is nil. Otherwise it returns `tui.Notifiers{n, &stats.Hook{...}}`. A nil `*stats.Hook` must never go into the list: a nil pointer in an interface panics on the first snapshot
-- [ ] write tests for `newNotifier` in `cmd/argus/main_test.go`: without `[stats_hook]` it returns the notifier only; with it, the list has the notifier and the hook
-- [ ] write tests for `Notifiers`: each item gets the snapshot; an error of the first item does not stop the second; the errors are joined
-- [ ] run `make test` - must pass before task 5
+- [x] add `Notifiers []Notifier` with a `Process` method that calls each item in order and returns `errors.Join` of the errors
+- [x] in `cmd/argus/main.go`, add a function `newNotifier(cfg, n) tui.Notifier`. It returns `n` when `cfg.StatsHook` is nil. Otherwise it returns `tui.Notifiers{n, &stats.Hook{...}}`. A nil `*stats.Hook` must never go into the list: a nil pointer in an interface panics on the first snapshot
+- [x] write tests for `newNotifier` in `cmd/argus/main_test.go`: without `[stats_hook]` it returns the notifier only; with it, the list has the notifier and the hook
+- [x] write tests for `Notifiers`: each item gets the snapshot; an error of the first item does not stop the second; the errors are joined
+- [x] run `make test` - must pass before task 5
 
 ### Task 5: Verify acceptance criteria
 - [ ] verify the three counts and the change rule against the Overview
