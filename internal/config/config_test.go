@@ -417,3 +417,68 @@ func TestQuietHoursContains(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadStatsHook(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	cfg, err := Load(writeConfig(t, `
+[stats_hook]
+run = "echo {{.Review}} {{.Waiting}} {{.Ready}}"
+`))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.StatsHook == nil {
+		t.Fatal("StatsHook = nil, want a template")
+	}
+	got, err := execute(cfg.StatsHook, StatsData{Review: 1, Waiting: 2, Ready: 3})
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if want := "echo 1 2 3"; got != want {
+		t.Errorf("execute = %q, want %q", got, want)
+	}
+}
+
+func TestLoadNoStatsHook(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	tests := []struct {
+		name string
+		body string
+	}{
+		{"missing table", `user = "me"`},
+		{"empty run", "[stats_hook]\nrun = \"\""},
+		{"blank run", "[stats_hook]\nrun = \"  \""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := Load(writeConfig(t, tt.body))
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if cfg.StatsHook != nil {
+				t.Errorf("StatsHook = %v, want nil", cfg.StatsHook)
+			}
+		})
+	}
+}
+
+func TestLoadStatsHookErrors(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{"bad template", "[stats_hook]\nrun = \"echo {{.Review\"", "stats_hook: parse run"},
+		{"unknown field", "[stats_hook]\nrun = \"echo {{.Owner}}\"", `stats_hook: check run: unknown field "Owner"`},
+		{"field of a field", "[stats_hook]\nrun = \"echo {{.Ready.X}}\"", `field "X" of a int`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Load(writeConfig(t, tt.body))
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("Load error = %v, want it to contain %q", err, tt.want)
+			}
+		})
+	}
+}

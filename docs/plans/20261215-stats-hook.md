@@ -80,13 +80,13 @@ run = 'agtermctl session info --markdown "**{{.Review}}** review · {{.Waiting}}
 - Modify: `internal/config/config.go`
 - Modify: `internal/config/config_test.go`
 
-- [ ] add `StatsHook *template.Template` to `Config`. Nil means no hook.
-- [ ] add a `StatsData` struct with the fields `Review`, `Waiting` and `Ready` (type `int`)
-- [ ] add a `reflect.Type` parameter to `checkFields`, `checkBranch` and `checkField`, and change the `data` parameter of `execute` to `any`. `[[commands]]` pass `CommandData`
-- [ ] add `stats_hook.run` to `fileConfig`, then parse it, validate its fields against `StatsData`, and render it once with `StatsData{}`, the same as `[[commands]]`
-- [ ] write tests: a valid template, a missing table, an empty `run`
-- [ ] write tests: a template parse error, an unknown field such as `{{.Owner}}`
-- [ ] run `make test` - must pass before task 2
+- [x] add `StatsHook *template.Template` to `Config`. Nil means no hook.
+- [x] add a `StatsData` struct with the fields `Review`, `Waiting` and `Ready` (type `int`)
+- [x] add a `reflect.Type` parameter to `checkFields`, `checkBranch` and `checkField`, and change the `data` parameter of `execute` to `any`. `[[commands]]` pass `CommandData`
+- [x] add `stats_hook.run` to `fileConfig`, then parse it, validate its fields against `StatsData`, and render it once with `StatsData{}`, the same as `[[commands]]`
+- [x] write tests: a valid template, a missing table, an empty `run`
+- [x] write tests: a template parse error, an unknown field such as `{{.Owner}}`
+- [x] run `make test` - must pass before task 2
 
 ### Task 2: Count the stats from a snapshot
 
