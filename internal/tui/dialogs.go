@@ -142,7 +142,9 @@ func mergeLabel(m model.MergeMethod) string {
 // checks are pending: the dialog then enables auto-merge. GitHub refuses
 // auto-merge on a PR that it can merge now, so a PR with pending checks
 // that are not required gets a direct merge.
-func mergePlan(pr model.PR) (blocked string, auto bool) {
+// updateKey is the key of update_branch for the text of a branch that is
+// behind.
+func mergePlan(pr model.PR, updateKey string) (blocked string, auto bool) {
 	pending := pr.Rollup == model.CheckPending || pr.Rollup == model.CheckExpected
 	switch {
 	case pr.State == "CLOSED" || pr.State == "MERGED":
@@ -158,7 +160,7 @@ func mergePlan(pr model.PR) (blocked string, auto bool) {
 	case pr.MergeStateStatus == "BLOCKED":
 		return "branch protection blocks the merge: a required review or check is missing", false
 	case pr.MergeStateStatus == "BEHIND":
-		return "the head branch is behind the base branch; press U to update it", false
+		return "the head branch is behind the base branch; press " + updateKey + " to update it", false
 	case pr.Mergeable == model.MergeableUnknown || pr.MergeStateStatus == "UNKNOWN" || pr.MergeStateStatus == "":
 		return "GitHub has not computed the merge state yet; refresh and try again", false
 	}
@@ -181,9 +183,9 @@ type mergeDialog struct {
 
 // newMergeDialog returns the merge dialog for the detail of pr. last is
 // the last merge method for the repository, or empty.
-func newMergeDialog(pr model.PR, last model.MergeMethod) *mergeDialog {
+func newMergeDialog(pr model.PR, last model.MergeMethod, updateKey string) *mergeDialog {
 	d := &mergeDialog{pr: pr, methods: pr.MergeMethods}
-	d.blocked, d.auto = mergePlan(pr)
+	d.blocked, d.auto = mergePlan(pr, updateKey)
 	if i := slices.Index(d.methods, last); i >= 0 {
 		d.cursor = i
 	}

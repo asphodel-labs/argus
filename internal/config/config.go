@@ -20,6 +20,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/asphodel-labs/argus/internal/execx"
+	"github.com/asphodel-labs/argus/internal/keymap"
 	"github.com/asphodel-labs/argus/internal/model"
 )
 
@@ -134,7 +135,8 @@ var builtinCommands = []string{"draft", "ready", "close", "q"}
 type Command struct {
 	// Name runs the command with :name.
 	Name string
-	// Key is an optional shortcut key. It is empty if the command has no key.
+	// Key is an optional key sequence in the keymap form, for example "X",
+	// "<C-t>", or "<leader>x". It is empty if the command has no key.
 	Key string
 	// Mode is ModeBackground or ModeOverlay.
 	Mode string
@@ -313,6 +315,9 @@ func parseCommands(fcs []fileCommand) ([]Command, error) {
 		}
 
 		if fc.Key != "" {
+			if err := keymap.CheckKeys(fc.Key); err != nil {
+				return nil, fmt.Errorf("command %q: key %q: %w", fc.Name, fc.Key, err)
+			}
 			if other, ok := keys[fc.Key]; ok {
 				return nil, fmt.Errorf("command %q: key %q is also the key of command %q", fc.Name, fc.Key, other)
 			}

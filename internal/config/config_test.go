@@ -154,12 +154,17 @@ run = "gh stack sync"
 name = "checkout"
 mode = "overlay"
 run = "git switch {{.Branch}}"
+
+[[commands]]
+name = "push"
+key = "<leader>x"
+run = "gh stack push"
 `))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if len(cfg.Commands) != 2 {
-		t.Fatalf("len(Commands) = %d, want 2", len(cfg.Commands))
+	if len(cfg.Commands) != 3 {
+		t.Fatalf("len(Commands) = %d, want 3", len(cfg.Commands))
 	}
 	pr := model.PR{HeadRef: "feature/x"}
 	tests := []struct {
@@ -167,6 +172,7 @@ run = "git switch {{.Branch}}"
 	}{
 		{"stack-sync", "S", ModeBackground, "gh stack sync"},
 		{"checkout", "", ModeOverlay, "git switch 'feature/x'"},
+		{"push", "<leader>x", ModeBackground, "gh stack push"},
 	}
 	for i, tt := range tests {
 		c := cfg.Commands[i]
@@ -290,6 +296,14 @@ run = "true"
 name = "b"
 key = "S"
 run = "true"`, `command "b": key "S" is also the key of command "a"`},
+		{"Bubble Tea key name", `[[commands]]
+name = "sync"
+key = "ctrl+t"
+run = "true"`, `command "sync": key "ctrl+t": "ctrl+t" is a Bubble Tea key name; use "<C-t>"`},
+		{"unknown key name", `[[commands]]
+name = "sync"
+key = "<Nope>"
+run = "true"`, `command "sync": key "<Nope>": unknown key <Nope>`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

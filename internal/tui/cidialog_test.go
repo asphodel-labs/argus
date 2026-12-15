@@ -268,10 +268,13 @@ func newCIListModel(t *testing.T) (*Model, *fakeGitHub) {
 	return m, f
 }
 
-// pressDrive sends the key and runs the commands that it gives.
+// pressDrive sends the key and runs the commands that it gives. It skips
+// the which-key timer of a key prefix.
 func pressDrive(m *Model, k string) {
 	_, cmd := m.Update(key(k))
-	drive(m, cmd)
+	if len(m.keys.Pending()) == 0 {
+		drive(m, cmd)
+	}
 }
 
 func TestCIKeyOnGroupRowWithoutOpenedPR(t *testing.T) {
@@ -282,6 +285,7 @@ func TestCIKeyOnGroupRowWithoutOpenedPR(t *testing.T) {
 	if m.detail.hasSel {
 		t.Fatal("a PR is open before the test")
 	}
+	pressDrive(m, "space")
 	pressDrive(m, "C")
 	d := topCI(t, m)
 	if d.repo.FullName() != "acme/api" || len(d.runs) != 2 {
@@ -294,6 +298,7 @@ func TestCIKeyOnPRRow(t *testing.T) {
 	m, f := newCIListModel(t)
 	// Row 2 is R2 in acme/web.
 	sendKeys(m, "j", "j")
+	pressDrive(m, "space")
 	pressDrive(m, "C")
 	if d := topCI(t, m); d.repo.FullName() != "acme/web" {
 		t.Fatalf("dialog repo %q", d.repo.FullName())
@@ -309,6 +314,7 @@ func TestCIKeyOnSectionAndFooterRow(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m, f := newCIListModel(t)
 			m.list.setCursor(tc.cursor)
+			pressDrive(m, "space")
 			pressDrive(m, "C")
 			if m.Dialogs() != 0 || m.Status().Message() != "move the cursor to a PR or a repo" {
 				t.Fatalf("dialogs = %d, message = %q", m.Dialogs(), m.Status().Message())
@@ -332,6 +338,7 @@ func TestCIKeyFlow(t *testing.T) {
 	for range 3 {
 		tm.Send(key("j"))
 	}
+	tm.Send(key("space"))
 	tm.Send(key("C"))
 	// The renderer writes the "@main" of the title after the load as a
 	// separate change, so the wait checks the run rows only.
@@ -345,8 +352,8 @@ func TestCIKeyFlow(t *testing.T) {
 }
 
 func TestCIKeyIsBuiltin(t *testing.T) {
-	_, err := New(Options{Commands: []config.Command{customCommand("ci", "C")}, Styles: testStyles(t)})
-	want := `command ci: key "C" is a built-in key`
+	_, err := New(Options{Commands: []config.Command{customCommand("ci", "<leader>C")}, Styles: testStyles(t)})
+	want := `command ci: key "<leader>C" conflicts with the binding "<leader>C" (ci_runs)`
 	if err == nil || err.Error() != want {
 		t.Fatalf("err %v, want %q", err, want)
 	}

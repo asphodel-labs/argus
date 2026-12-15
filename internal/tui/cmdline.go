@@ -235,13 +235,3 @@ func (m *Model) runCustom(c config.Command) tea.Cmd {
 		return "", err
 	})
 }
-
-// customByKey returns the custom command of the key, or false.
-func (m *Model) customByKey(key string) (config.Command, bool) {
-	for _, c := range m.commands {
-		if c.Key != "" && c.Key == key {
-			return c, true
-		}
-	}
-	return config.Command{}, false
-}

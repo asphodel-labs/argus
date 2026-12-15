@@ -501,6 +501,7 @@ func TestListEnterAndSpaceOpenPR(t *testing.T) {
 	tm.Send(key("j"))
 	tm.Send(key("j"))
 	tm.Send(key("space"))
+	tm.Send(key("l"))
 	waitForText(t, tm, "acme/api#4 · me")
 	tm.Send(key("q"))
 	m := finalModel(t, tm)
@@ -675,7 +676,7 @@ func TestListMarksClearWhenCursorLeaves(t *testing.T) {
 	}
 
 	// A key that keeps the cursor on A keeps the marks of A.
-	press(m, "space")
+	press(m, "space", "l")
 	if !m.list.marks["A"].Activity {
 		t.Fatalf("marks %v, want Activity on A while the cursor is on it", m.list.marks)
 	}
@@ -880,5 +881,47 @@ func TestListCursorRepo(t *testing.T) {
 					tc.cursor, rowText(m)[tc.cursor], repo.FullName(), ok, tc.want, tc.ok)
 			}
 		})
+	}
+}
+
+func TestListFindNextAndPrev(t *testing.T) {
+	m := newListModel(t)
+	sendKeys(m, "n")
+	if msg := m.Status().Message(); msg != "no find query; press / to find a PR" {
+		t.Fatalf("n without a query: message %q", msg)
+	}
+	openFinder(t, m)
+	typeQuery(m, "tool")
+	sendKeys(m, "esc")
+	// "tool" matches M3 (row 9) and M1 (row 10).
+	for i, s := range []struct {
+		key  string
+		want int
+	}{
+		{"n", 9}, {"n", 10}, {"n", 9}, {"N", 10}, {"N", 9},
+	} {
+		sendKeys(m, s.key)
+		if m.list.cursor != s.want {
+			t.Fatalf("step %d %s: cursor %d, want %d", i, s.key, m.list.cursor, s.want)
+		}
+	}
+	if pr, ok := m.Opened(); !ok || pr.ID != "M3" {
+		t.Fatalf("the detail does not follow the cursor: %v %v", pr.ID, ok)
+	}
+	// n works in the detail pane too, and the focus stays.
+	sendKeys(m, "l", "n")
+	if m.list.cursor != 10 || m.Focus() != FocusDetail {
+		t.Fatalf("n in the detail pane: cursor %d, focus %v", m.list.cursor, m.Focus())
+	}
+	// The finder keeps the last query.
+	openFinder(t, m)
+	if q := m.topDialog().(*finder).query; q != "tool" {
+		t.Fatalf("finder query %q, want tool", q)
+	}
+	clearQuery(m)
+	typeQuery(m, "zzzz")
+	sendKeys(m, "esc", "N")
+	if msg := m.Status().Message(); msg != "no visible PR matches zzzz" || m.list.cursor != 10 {
+		t.Fatalf("no match: message %q, cursor %d", msg, m.list.cursor)
 	}
 }

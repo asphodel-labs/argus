@@ -259,10 +259,14 @@ func drive(m *Model, cmd tea.Cmd) {
 	}
 }
 
+// press gives each key to the model and runs the commands. While a key
+// prefix waits, the command is the which-key timer, so press skips it.
 func (e *actionEnv) press(keys ...string) {
 	for _, k := range keys {
 		_, cmd := e.m.Update(key(k))
-		drive(e.m, cmd)
+		if len(e.m.keys.Pending()) == 0 {
+			drive(e.m, cmd)
+		}
 	}
 }
 
@@ -340,7 +344,7 @@ func TestMergePlan(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			p := base
 			tt.edit(&p)
-			blocked, auto := mergePlan(p)
+			blocked, auto := mergePlan(p, "<Space>U")
 			if auto != tt.auto || (tt.blocked == "") != (blocked == "") || !strings.Contains(blocked, tt.blocked) {
 				t.Fatalf("got %q %v, want %q %v", blocked, auto, tt.blocked, tt.auto)
 			}
@@ -597,8 +601,8 @@ func TestActionNeedsOpenedPRAndDetail(t *testing.T) {
 	env.m = mustNew(t, Options{GitHub: env.gh, Runner: env.runner, OpenCommand: "open-url", Styles: testStyles(t), Me: "me", Now: fixedNow})
 	env.m.list.setSnapshot(detailSnapshot(actionPR()))
 	// The cursor is on the section row, so no PR is open.
-	for _, k := range []string{"A", "M", "f", "F", "c", "r", "+", "x", "o"} {
-		env.press(k)
+	for _, k := range []string{"A", "M", "space f", "space F", "c", "r", "+", "x", "o"} {
+		env.press(strings.Fields(k)...)
 		if msg := env.m.Status().Message(); msg != "move the cursor to a PR" {
 			t.Fatalf("%s: message %q", k, msg)
 		}
@@ -633,7 +637,7 @@ func TestActionKeysUsePRUnderCursor(t *testing.T) {
 	drive(env.m, env.m.update(tea.WindowSizeMsg{Width: 160, Height: 60}))
 	env.m.list.setSnapshot(detailSnapshot(a, b))
 	// Rows: section, group, PR_1, PR_2. Load PR_1, then move to PR_2.
-	env.press("j", "j", "space", "j")
+	env.press("j", "j", "space", "l", "j")
 	if selectedID(t, env.m) != "PR_2" {
 		t.Fatal("setup: the cursor is not on PR_2")
 	}
@@ -663,13 +667,13 @@ func TestRerun(t *testing.T) {
 		{Name: "running", Status: "IN_PROGRESS", WorkflowRunID: 13, Rerunnable: true},
 	}
 	env := newActionModel(t, pr)
-	env.press("f")
+	env.press("space", "f")
 	wantCalls(t, env.gh.Calls(), "RerunFailedJobs acme/api 11")
 	if msg := env.m.Status().Message(); msg != "rerun failed jobs of 1 run(s) of acme/api#7: done; rerun not supported: circleci" {
 		t.Fatalf("message %q", msg)
 	}
 	env.gh.calls = nil
-	env.press("F")
+	env.press("space", "F")
 	wantCalls(t, env.gh.Calls(), "RerunWorkflow acme/api 11", "RerunWorkflow acme/api 12", "RerunWorkflow acme/api 13")
 }
 
@@ -677,7 +681,7 @@ func TestRerunNotSupported(t *testing.T) {
 	pr := actionPR()
 	pr.Checks = []model.Check{{Name: "circleci", Status: "COMPLETED", Conclusion: "FAILURE"}}
 	env := newActionModel(t, pr)
-	env.press("f")
+	env.press("space", "f")
 	wantCalls(t, env.gh.Calls())
 	if msg := env.m.Status().Message(); msg != "rerun not supported: circleci" {
 		t.Fatalf("message %q", msg)
@@ -685,13 +689,13 @@ func TestRerunNotSupported(t *testing.T) {
 
 	pr.Checks = []model.Check{{Name: "ok", Status: "COMPLETED", Conclusion: "SUCCESS", WorkflowRunID: 1, Rerunnable: true}}
 	env = newActionModel(t, pr)
-	env.press("f")
+	env.press("space", "f")
 	if msg := env.m.Status().Message(); msg != "no failed checks on acme/api#7" {
 		t.Fatalf("message %q", msg)
 	}
 	pr.Checks = nil
 	env = newActionModel(t, pr)
-	env.press("F")
+	env.press("space", "F")
 	if msg := env.m.Status().Message(); msg != "no checks on acme/api#7" {
 		t.Fatalf("message %q", msg)
 	}
@@ -702,7 +706,7 @@ func TestRerunError(t *testing.T) {
 	pr.Checks = []model.Check{{Name: "b", Status: "COMPLETED", Conclusion: "FAILURE", WorkflowRunID: 5, Rerunnable: true}}
 	env := newActionModel(t, pr)
 	env.gh.setErr("RerunFailedJobs", errors.New("403"))
-	env.press("f")
+	env.press("space", "f")
 	if msg := env.m.Status().Message(); msg != "rerun failed jobs of 1 run(s) of acme/api#7 failed: 403" {
 		t.Fatalf("message %q", msg)
 	}
@@ -828,7 +832,7 @@ func TestUpdateBranchDialog(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			env := newActionModel(t, actionPR())
-			env.press("U")
+			env.press("space", "U")
 			text := env.dialogText()
 			for _, want := range []string{"Update branch acme/api#7: Add retry", "› merge the base branch", "rebase on the base branch", "[y/enter] update"} {
 				if !strings.Contains(text, want) {
@@ -853,7 +857,7 @@ func TestUpdateBranchDialog(t *testing.T) {
 func TestUpdateBranchErrorKeepsDialog(t *testing.T) {
 	env := newActionModel(t, actionPR())
 	env.gh.setErr("UpdateBranch", errors.New("There are no new commits on the base branch."))
-	env.press("U", "y")
+	env.press("space", "U", "y")
 	if env.m.Dialogs() != 1 || !strings.Contains(env.dialogText(), "Error: There are no new commits") {
 		t.Fatalf("dialog after error:\n%s", env.dialogText())
 	}
@@ -869,7 +873,7 @@ func TestUpdateBranchBlockedOnClosedPR(t *testing.T) {
 			pr := actionPR()
 			pr.State = state
 			env := newActionModel(t, pr)
-			env.press("U")
+			env.press("space", "U")
 			if text := env.dialogText(); !strings.Contains(text, "Blocked: the PR is not open") || !strings.Contains(text, "[esc] close") {
 				t.Fatalf("dialog:\n%s", text)
 			}
@@ -887,10 +891,10 @@ func TestUpdateBranchNotBlockedWhenBehind(t *testing.T) {
 	pr.MergeStateStatus = "BEHIND"
 	env := newActionModel(t, pr)
 	env.press("M")
-	if text := env.dialogText(); !strings.Contains(text, "press U to update it") {
+	if text := strings.Join(strings.Fields(env.dialogText()), " "); !strings.Contains(text, "press <Space>U to update it") {
 		t.Fatalf("merge dialog:\n%s", text)
 	}
-	env.press("esc", "U", "y")
+	env.press("esc", "space", "U", "y")
 	wantCalls(t, env.gh.Calls(), "UpdateBranch PR_1 MERGE abc123")
 }
 

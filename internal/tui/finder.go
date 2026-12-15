@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/asphodel-labs/argus/internal/keymap"
 	"github.com/asphodel-labs/argus/internal/model"
 )
 
@@ -243,11 +244,16 @@ type finder struct {
 	searching bool
 	// found holds the PRs of a search with more than one match.
 	found []model.PR
+	// lastQuery gets the query after each change. It is nil in a finder
+	// that keeps no query.
+	lastQuery *string
 }
 
-// newFinder returns the finder with the GitHub search of the model.
+// newFinder returns the finder with the GitHub search of the model. The
+// finder starts with the last query, and keeps its query for find_next and
+// find_prev.
 func (m *Model) newFinder(entries []finderEntry) *finder {
-	f := &finder{entries: entries}
+	f := &finder{entries: entries, query: m.findQuery, lastQuery: &m.findQuery}
 	if m.searcher != nil {
 		searcher, ctx := m.searcher, m.ctx
 		f.search = func(f *finder, lk prLookup) tea.Cmd {
@@ -290,6 +296,38 @@ func (f *finder) match() {
 	f.cursor = 0
 	f.lookup, f.hasLookup = lk, isLookup && !exact && f.search != nil
 	f.found = nil
+	if f.lastQuery != nil {
+		*f.lastQuery = f.query
+	}
+}
+
+// findMatches reports whether the finder query matches pr.
+func findMatches(query string, pr model.PR) bool {
+	if lk, ok := parseLookup(query); ok && lk.matches(pr) {
+		return true
+	}
+	_, ok := fuzzyScore(query, pr)
+	return ok
+}
+
+// findStep moves the list cursor to the next (dir 1) or the previous
+// (dir -1) visible PR row that the last finder query matches. The search
+// wraps at the end of the list.
+func (m *Model) findStep(dir int) tea.Cmd {
+	q := strings.TrimSpace(m.findQuery)
+	if q == "" {
+		return m.status.SetMessage("no find query; press " + m.keyText(keymap.ActFind) + " to find a PR")
+	}
+	l := &m.list
+	n := len(l.rows)
+	for i := 1; i <= n; i++ {
+		j := ((l.cursor+dir*i)%n + n) % n
+		if r := l.rows[j]; r.kind == rowPR && findMatches(q, r.pr) {
+			l.setCursor(j)
+			return nil
+		}
+	}
+	return m.status.SetMessage("no visible PR matches " + q)
 }
 
 // extraRows returns the number of rows after the matches: the PRs that the

@@ -14,6 +14,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/exp/teatest/v2"
 
+	"github.com/asphodel-labs/argus/internal/keymap"
 	"github.com/asphodel-labs/argus/internal/model"
 	"github.com/asphodel-labs/argus/internal/poller"
 )
@@ -109,6 +110,20 @@ func key(s string) tea.KeyPressMsg {
 		return tea.KeyPressMsg{Code: tea.KeyUp}
 	case "down":
 		return tea.KeyPressMsg{Code: tea.KeyDown}
+	case "left":
+		return tea.KeyPressMsg{Code: tea.KeyLeft}
+	case "right":
+		return tea.KeyPressMsg{Code: tea.KeyRight}
+	case "home":
+		return tea.KeyPressMsg{Code: tea.KeyHome}
+	case "end":
+		return tea.KeyPressMsg{Code: tea.KeyEnd}
+	case "pgup":
+		return tea.KeyPressMsg{Code: tea.KeyPgUp}
+	case "pgdown":
+		return tea.KeyPressMsg{Code: tea.KeyPgDown}
+	case "ctrl+a":
+		return tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl}
 	}
 	r := []rune(s)[0]
 	return tea.KeyPressMsg{Code: r, Text: s}
@@ -145,7 +160,7 @@ func TestFocusSwitch(t *testing.T) {
 	}
 	// The help overlay names the focused pane.
 	tm.Send(key("?"))
-	waitForText(t, tm, "Detail pane", "next / previous thread")
+	waitForText(t, tm, "Detail pane", "Next section or thread")
 	tm.Send(key("q"))
 	if got := finalModel(t, tm).Focus(); got != FocusDetail {
 		t.Fatalf("focus = %v, want detail", got)
@@ -180,10 +195,10 @@ func TestFocusKeys(t *testing.T) {
 func TestHelpOverlay(t *testing.T) {
 	tm := newTestProgram(t, Options{})
 	tm.Send(key("?"))
-	waitForText(t, tm, "List pane", "hide approved", "Global")
+	waitForText(t, tm, "List pane", "Hide approved PRs", "Global")
 	// tab moves the focus under the overlay, and the help follows the focus.
 	tm.Send(key("tab"))
-	waitForText(t, tm, "Detail pane", "fold thread")
+	waitForText(t, tm, "Detail pane")
 	tm.Send(key("esc"))
 	tm.Send(key("q"))
 	m := finalModel(t, tm)
@@ -201,7 +216,7 @@ func TestHelpToggle(t *testing.T) {
 	if !m.HelpVisible() {
 		t.Fatal("help is not visible after ?")
 	}
-	if v := m.View().Content; !strings.Contains(v, "hide approved") {
+	if v := m.View().Content; !strings.Contains(v, "Hide approved PRs") {
 		t.Fatalf("help view has no list bindings:\n%s", v)
 	}
 	m.Update(key("?"))
@@ -442,5 +457,149 @@ func TestActionSuccessRequestsRefresh(t *testing.T) {
 				t.Fatalf("RefreshNow calls = %d, want %d", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestWhichKeyPopupAfterDelay(t *testing.T) {
+	m := mustNew(t, Options{Styles: testStyles(t)})
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	start := time.Now()
+	_, cmd := m.Update(key("space"))
+	if m.keys.Popup() || strings.Contains(m.View().Content, "Update the branch") {
+		t.Fatal("the popup shows before the delay")
+	}
+	msg := cmd()
+	if d := time.Since(start); d < keymap.WhichKeyDelay {
+		t.Fatalf("the timer ends after %v, before %v", d, keymap.WhichKeyDelay)
+	}
+	if _, ok := msg.(keymap.TimeoutMsg); !ok {
+		t.Fatalf("timer message %T, want keymap.TimeoutMsg", msg)
+	}
+	m.Update(msg)
+	view := ansi.Strip(m.View().Content)
+	for _, want := range []string{"<Space>", "U → Update the branch", "l → Load the PR, stay in the list"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("view has no %q:\n%s", want, view)
+		}
+	}
+	if lines := strings.Split(m.View().Content, "\n"); len(lines) != 30 {
+		t.Fatalf("view has %d lines with the popup, want 30", len(lines))
+	}
+	m.Update(key("esc"))
+	if m.keys.Popup() || len(m.keys.Pending()) != 0 {
+		t.Fatal("esc keeps the prefix")
+	}
+	// A key that completes no sequence clears the prefix and does nothing.
+	m.Update(key("space"))
+	m.Update(key("j"))
+	if len(m.keys.Pending()) != 0 || m.list.cursor != 0 {
+		t.Fatalf("pending %v, cursor %d after <Space>j", m.keys.Pending(), m.list.cursor)
+	}
+}
+
+func TestPlainLeaderKeysDoNothing(t *testing.T) {
+	env := newActionModel(t, actionPR())
+	for _, k := range []string{"U", "R", "@", "f", "F", "C"} {
+		env.press(k)
+		if env.m.Dialogs() != 0 || len(env.gh.Calls()) != 0 || env.m.Status().Message() != "" {
+			t.Fatalf("%s: dialogs %d, calls %v, message %q", k, env.m.Dialogs(), env.gh.Calls(), env.m.Status().Message())
+		}
+	}
+	env.press("space", "U")
+	if _, ok := env.m.topDialog().(*updateDialog); !ok {
+		t.Fatalf("<Space>U opened %T, want the update dialog", env.m.topDialog())
+	}
+}
+
+func TestUserKeymapChangesKeysAndHelp(t *testing.T) {
+	km, err := keymap.Parse("keymap.toml", []byte("[normal]\n\"<C-a>\" = \"approve\"\n\"A\" = \"help\"\n\"U\" = \"update_branch\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := mustNew(t, Options{Keymap: km, Styles: testStyles(t)})
+	m.Update(tea.WindowSizeMsg{Width: 160, Height: 50})
+	m.Update(key("A"))
+	if !m.HelpVisible() {
+		t.Fatal("A does not show the help")
+	}
+	lines := map[string]string{}
+	for _, sec := range m.helpSections() {
+		for _, l := range sec.Lines {
+			lines[l.Desc] = l.Keys
+		}
+	}
+	for desc, want := range map[string]string{
+		"Approve": "<C-a>", "Show the key help": "? A", "Update the branch": "U <Space>U",
+	} {
+		if lines[desc] != want {
+			t.Errorf("help keys of %q = %q, want %q", desc, lines[desc], want)
+		}
+	}
+	if view := ansi.Strip(m.View().Content); !strings.Contains(view, "<C-a>") {
+		t.Fatalf("help view has no <C-a>:\n%s", view)
+	}
+}
+
+// recordDialog handles each key and records it.
+type recordDialog struct{ keys []string }
+
+func (d *recordDialog) Update(msg tea.KeyPressMsg) (Dialog, tea.Cmd, bool) {
+	d.keys = append(d.keys, msg.String())
+	return d, nil, true
+}
+func (d *recordDialog) View(int) string { return "record dialog" }
+func (d *recordDialog) Unsent() bool    { return false }
+
+func TestDialogGetsKeysBeforeKeymap(t *testing.T) {
+	m := newListModel(t)
+	m.Update(key("space"))
+	if len(m.keys.Pending()) != 1 {
+		t.Fatal("space is not a prefix")
+	}
+	d := &recordDialog{}
+	m.Update(PushDialogMsg{Dialog: d})
+	if len(m.keys.Pending()) != 0 || m.keys.Popup() {
+		t.Fatal("a dialog that opens keeps the prefix")
+	}
+	sendKeys(m, "j", "space", "g", "q", "?")
+	if got := strings.Join(d.keys, " "); got != "j space g q ?" {
+		t.Fatalf("dialog keys %q", got)
+	}
+	if m.list.cursor != 0 || len(m.keys.Pending()) != 0 || m.HelpVisible() {
+		t.Fatalf("the keymap got a key: cursor %d, pending %v", m.list.cursor, m.keys.Pending())
+	}
+}
+
+func TestPaneKeysOfBothPanes(t *testing.T) {
+	m := newListModel(t)
+	steps := []struct {
+		key  string
+		want Focus
+	}{
+		{"tab", FocusDetail}, {"shift+tab", FocusList}, {"l", FocusDetail}, {"h", FocusList},
+	}
+	for _, s := range steps {
+		sendKeys(m, s.key)
+		if m.Focus() != s.want {
+			t.Fatalf("%s: focus %v, want %v", s.key, m.Focus(), s.want)
+		}
+	}
+	for _, f := range []Focus{FocusList, FocusDetail} {
+		m.focus = f
+		sendKeys(m, "?")
+		if !m.HelpVisible() {
+			t.Fatalf("focus %v: ? shows no help", f)
+		}
+		want := map[Focus]string{FocusList: "List pane", FocusDetail: "Detail pane"}[f]
+		if title := m.helpSections()[0].Title; title != want {
+			t.Fatalf("focus %v: help title %q", f, title)
+		}
+		sendKeys(m, "?")
+		_, cmd := m.Update(key("/"))
+		m.Update(cmd())
+		if _, ok := m.topDialog().(*finder); !ok {
+			t.Fatalf("focus %v: / opened %T, want the finder", f, m.topDialog())
+		}
+		sendKeys(m, "esc")
 	}
 }

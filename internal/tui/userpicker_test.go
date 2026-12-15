@@ -63,7 +63,7 @@ func wantOrder(t *testing.T, text string, parts ...string) {
 
 func TestRequestReviewPickerRows(t *testing.T) {
 	env := newPickerEnv(t, pickerPR())
-	env.press("R")
+	env.press("space", "R")
 	text := env.dialogText()
 	wantOrder(t, text,
 		"Request review on acme/api#7: Add retry",
@@ -80,7 +80,7 @@ func TestRequestReviewPickerRows(t *testing.T) {
 
 func TestRequestReviewFilterToggleSend(t *testing.T) {
 	env := newPickerEnv(t, pickerPR())
-	env.press("R")
+	env.press("space", "R")
 	env.typeText("ER")
 	text := env.dialogText()
 	if !strings.Contains(text, "/ ER") || !strings.Contains(text, "› [ ] erin") || strings.Contains(text, "alice") || strings.Contains(text, "carol") {
@@ -109,7 +109,7 @@ func TestRequestReviewFilterToggleSend(t *testing.T) {
 
 func TestRequestReviewFilterByName(t *testing.T) {
 	env := newPickerEnv(t, pickerPR())
-	env.press("R")
+	env.press("space", "R")
 	env.typeText("smith")
 	text := env.dialogText()
 	if !strings.Contains(text, "› [ ] alice Alice Smith") || strings.Contains(text, "erin") {
@@ -123,7 +123,7 @@ func TestRequestReviewFilterByName(t *testing.T) {
 
 func TestRequestReviewRemoveKeepsTeams(t *testing.T) {
 	env := newPickerEnv(t, pickerPR())
-	env.press("R", "down", "space", "enter")
+	env.press("space", "R", "down", "space", "enter")
 	wantCalls(t, env.gh.Calls(), "SuggestedReviewers PR_1", "AssignableUsers acme/api ",
 		"RequestReviews PR_1 [] [T_core] [BOT_cp]")
 	if msg := env.m.Status().Message(); msg != "update reviewers of acme/api#7: done" {
@@ -133,7 +133,7 @@ func TestRequestReviewRemoveKeepsTeams(t *testing.T) {
 
 func TestPickerEnterWithNoChange(t *testing.T) {
 	env := newPickerEnv(t, pickerPR())
-	env.press("R", "space", "space", "enter")
+	env.press("space", "R", "space", "space", "enter")
 	wantCalls(t, env.gh.Calls(), "SuggestedReviewers PR_1", "AssignableUsers acme/api ")
 	if env.m.Dialogs() != 0 {
 		t.Fatal("picker open after enter")
@@ -145,7 +145,7 @@ func TestPickerEnterWithNoChange(t *testing.T) {
 
 func TestPickerUnsentAsksBeforeQuit(t *testing.T) {
 	env := newPickerEnv(t, pickerPR())
-	env.press("R")
+	env.press("space", "R")
 	if env.picker(t).Unsent() {
 		t.Fatal("Unsent = true with no change")
 	}
@@ -161,7 +161,7 @@ func TestRequestReviewBlockedOnClosedPR(t *testing.T) {
 			pr := pickerPR()
 			pr.State = state
 			env := newPickerEnv(t, pr)
-			env.press("R")
+			env.press("space", "R")
 			if env.m.Dialogs() != 0 {
 				t.Fatal("picker opened on a closed PR")
 			}
@@ -175,7 +175,7 @@ func TestRequestReviewBlockedOnClosedPR(t *testing.T) {
 
 func TestAssignPicker(t *testing.T) {
 	env := newPickerEnv(t, pickerPR())
-	env.press("@")
+	env.press("space", "@")
 	text := env.dialogText()
 	// The author bob is a candidate for an assignee. There are no
 	// suggested reviewers and no kept teams.
@@ -192,11 +192,11 @@ func TestAssignPicker(t *testing.T) {
 
 func TestAssignAddOnlyAndRemoveOnly(t *testing.T) {
 	env := newPickerEnv(t, pickerPR())
-	env.press("@", "down", "space", "enter")
+	env.press("space", "@", "down", "space", "enter")
 	if msg := env.m.Status().Message(); msg != "assign alice on acme/api#7: done" {
 		t.Fatalf("message %q", msg)
 	}
-	env.press("@", "space", "enter")
+	env.press("space", "@", "space", "enter")
 	if msg := env.m.Status().Message(); msg != "unassign dave on acme/api#7: done" {
 		t.Fatalf("message %q", msg)
 	}
@@ -208,7 +208,7 @@ func TestAssignAddOnlyAndRemoveOnly(t *testing.T) {
 func TestAssignErrorKeepsPicker(t *testing.T) {
 	env := newPickerEnv(t, pickerPR())
 	env.gh.setErr("AddAssignees", errors.New("forbidden"))
-	env.press("@", "space", "down", "space", "enter")
+	env.press("space", "@", "space", "down", "space", "enter")
 	if env.m.Dialogs() != 1 || !strings.Contains(env.dialogText(), "Error: forbidden") {
 		t.Fatalf("picker after error:\n%s", env.dialogText())
 	}
@@ -223,7 +223,7 @@ func TestAssignAllowedOnClosedPR(t *testing.T) {
 	pr := pickerPR()
 	pr.State = "CLOSED"
 	env := newPickerEnv(t, pr)
-	env.press("@")
+	env.press("space", "@")
 	env.picker(t)
 }
 
@@ -232,7 +232,7 @@ func TestPickerLoadingAndStaleLoad(t *testing.T) {
 	gate := make(chan struct{})
 	t.Cleanup(func() { close(gate) })
 	env.gh.gate = gate
-	env.press("R")
+	env.press("space", "R")
 	p := env.picker(t)
 	text := env.dialogText()
 	if !strings.Contains(text, "Loading users…") || !strings.Contains(text, "[x] carol") {
@@ -253,7 +253,7 @@ func TestPickerServerSearch(t *testing.T) {
 	env := newPickerEnv(t, pickerPR())
 	env.gh.total = 300
 	env.gh.found = map[string][]model.Actor{"zo": {user("U_zoe", "zoe", "Zoe Lee")}}
-	env.press("R")
+	env.press("space", "R")
 	if !strings.Contains(env.dialogText(), "4 of 300 users loaded; type to search GitHub.") {
 		t.Fatalf("picker:\n%s", env.dialogText())
 	}

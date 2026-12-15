@@ -19,6 +19,7 @@ import (
 	"github.com/asphodel-labs/argus/internal/config"
 	"github.com/asphodel-labs/argus/internal/execx"
 	"github.com/asphodel-labs/argus/internal/gh"
+	"github.com/asphodel-labs/argus/internal/keymap"
 	"github.com/asphodel-labs/argus/internal/launch"
 	"github.com/asphodel-labs/argus/internal/notify"
 	"github.com/asphodel-labs/argus/internal/poller"
@@ -57,6 +58,10 @@ func run() error {
 	}
 	if flag.Arg(0) == "pr" {
 		return runPR(cfg, flag.Args()[1:])
+	}
+	km, err := loadKeymap()
+	if err != nil {
+		return err
 	}
 	if err := config.ResolveUser(context.Background(), cfg, execx.Exec{}); err != nil {
 		return err
@@ -114,7 +119,7 @@ func run() error {
 	m, err := tui.New(tui.Options{Context: ctx, Poller: p, Notifier: notifier, Detail: client, Styles: styles,
 		Search: client, Orgs: cfg.Orgs, GitHub: client, Merges: merges, Runner: execx.Exec{}, Cloner: worktrees, Reviewer: reviewer, Launcher: launcher,
 		Commands: cfg.Commands, Commander: commander, LogViewer: commander,
-		Me: cfg.User, BotLogins: cfg.BotLogins, AutoLoadDelay: time.Second,
+		Me: cfg.User, BotLogins: cfg.BotLogins, AutoLoadDelay: time.Second, Keymap: km,
 	})
 	if err != nil {
 		return fmt.Errorf("config %s: %w", *configPath, err)
@@ -140,6 +145,17 @@ func run() error {
 	// Cleanup does not stop a git command halfway, so wait for it.
 	<-cleaned
 	return err
+}
+
+// loadKeymap reads ~/.config/argus/keymap.toml over the default keymap. A
+// missing file gives the defaults. An error has the form
+// "keymap: <path>:<line>: <message>".
+func loadKeymap() (*keymap.Keymap, error) {
+	path, err := keymap.DefaultPath()
+	if err != nil {
+		return nil, err
+	}
+	return keymap.Load(path)
 }
 
 // newWorktrees returns the clone lookup and the worktree setup of cfg.

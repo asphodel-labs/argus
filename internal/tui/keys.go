@@ -1,161 +1,97 @@
 package tui
 
 import (
-	"fmt"
-	"slices"
-	"unicode/utf8"
-
-	tea "charm.land/bubbletea/v2"
+	"strings"
 
 	"github.com/asphodel-labs/argus/internal/config"
+	"github.com/asphodel-labs/argus/internal/keymap"
 )
 
-// Binding is one key binding: the keys that start it and the help text.
-type Binding struct {
-	Keys []string
+// The actions of each help group. An action works on the pane that has the
+// focus, so each pane group has only the actions of its pane.
+var (
+	listActions = []keymap.Action{
+		keymap.ActDown, keymap.ActUp, keymap.ActTop, keymap.ActBottom,
+		keymap.ActHalfPageDown, keymap.ActHalfPageUp, keymap.ActPageDown, keymap.ActPageUp,
+		keymap.ActNextSection, keymap.ActPrevSection, keymap.ActToggleFold,
+		keymap.ActSelect, keymap.ActLoad, keymap.ActFind, keymap.ActFindNext, keymap.ActFindPrev,
+		keymap.ActHideApproved, keymap.ActHideDrafts, keymap.ActBots, keymap.ActAuthorFilter, keymap.ActLoadMore,
+	}
+	detailActions = []keymap.Action{
+		keymap.ActDown, keymap.ActUp, keymap.ActTop, keymap.ActBottom,
+		keymap.ActHalfPageDown, keymap.ActHalfPageUp, keymap.ActPageDown, keymap.ActPageUp,
+		keymap.ActNextSection, keymap.ActPrevSection, keymap.ActToggleFold,
+		keymap.ActLoad, keymap.ActFind, keymap.ActFindNext, keymap.ActFindPrev,
+	}
+	prActions = []keymap.Action{
+		keymap.ActApprove, keymap.ActMerge, keymap.ActUpdateBranch, keymap.ActRequestReview, keymap.ActAssign,
+		keymap.ActRerunFailed, keymap.ActRerunAll, keymap.ActComment, keymap.ActReply, keymap.ActReaction,
+		keymap.ActResolve, keymap.ActOpen, keymap.ActCopyURL, keymap.ActCommand, keymap.ActClaude,
+		keymap.ActReview, keymap.ActCIRuns,
+	}
+	globalActions = []keymap.Action{
+		keymap.ActHelp, keymap.ActRefresh, keymap.ActFocusNext, keymap.ActFocusPrev,
+		keymap.ActFocusLeft, keymap.ActFocusRight, keymap.ActQuit,
+	}
+)
+
+// HelpLine is one line of the help overlay: the keys and the text.
+type HelpLine struct {
+	Keys string
 	Desc string
 }
 
-// Matches reports whether the key press starts the binding.
-func (b Binding) Matches(msg tea.KeyPressMsg) bool {
-	return slices.Contains(b.Keys, msg.String())
-}
-
-// KeyMap holds the key bindings. Global bindings work in both panes. The
-// help overlay shows the global bindings and the bindings of the focused
-// pane.
-type KeyMap struct {
-	Quit        Binding
-	ForceQuit   Binding
-	Help        Binding
-	Refresh     Binding
-	FocusSwitch Binding
-	FocusList   Binding
-	FocusDetail Binding
-	Close       Binding
-
-	List    []Binding
-	Detail  []Binding
-	Actions []Binding
-}
-
-// DefaultKeyMap returns the key bindings of the plan. The list pane, the
-// detail pane, and the dialogs implement the pane and action bindings.
-func DefaultKeyMap() KeyMap {
-	return KeyMap{
-		Quit:        Binding{Keys: []string{"q"}, Desc: "quit"},
-		ForceQuit:   Binding{Keys: []string{"ctrl+c"}, Desc: "quit"},
-		Help:        Binding{Keys: []string{"?"}, Desc: "help"},
-		Refresh:     Binding{Keys: []string{"ctrl+r"}, Desc: "refresh now"},
-		FocusSwitch: Binding{Keys: []string{"tab"}, Desc: "switch pane"},
-		FocusList:   Binding{Keys: []string{"h", "left"}, Desc: "focus list"},
-		FocusDetail: Binding{Keys: []string{"l", "right"}, Desc: "focus detail"},
-		Close:       Binding{Keys: []string{"esc"}, Desc: "close dialog"},
-		List: []Binding{
-			{Keys: []string{"j", "k", "down", "up"}, Desc: "down / up"},
-			{Keys: []string{"gg", "G", "home", "end"}, Desc: "top / bottom"},
-			{Keys: []string{"ctrl+d", "ctrl+u"}, Desc: "half page down / up"},
-			{Keys: []string{"pgdown", "pgup"}, Desc: "page down / up"},
-			{Keys: []string{"]", "["}, Desc: "next / previous section"},
-			{Keys: []string{"enter"}, Desc: "open PR, focus it"},
-			{Keys: []string{"space"}, Desc: "open PR, stay in list"},
-			{Keys: []string{"za"}, Desc: "fold section or repo"},
-			{Keys: []string{"/"}, Desc: "find PR"},
-			{Keys: []string{"a"}, Desc: "hide approved"},
-			{Keys: []string{"d"}, Desc: "hide drafts"},
-			{Keys: []string{"b"}, Desc: "bots: all / only / none"},
-			{Keys: []string{"u"}, Desc: "author filter"},
-			{Keys: []string{"m"}, Desc: "load more"},
-		},
-		Detail: []Binding{
-			{Keys: []string{"j", "k", "down", "up"}, Desc: "scroll down / up"},
-			{Keys: []string{"gg", "G", "home", "end"}, Desc: "top / bottom"},
-			{Keys: []string{"ctrl+d", "ctrl+u"}, Desc: "half page down / up"},
-			{Keys: []string{"pgdown", "pgup"}, Desc: "page down / up"},
-			{Keys: []string{"]", "["}, Desc: "next / previous thread"},
-			{Keys: []string{"za"}, Desc: "fold thread"},
-		},
-		Actions: []Binding{
-			{Keys: []string{"A"}, Desc: "approve"},
-			{Keys: []string{"M"}, Desc: "merge"},
-			{Keys: []string{"U"}, Desc: "update branch"},
-			{Keys: []string{"R"}, Desc: "request review"},
-			{Keys: []string{"@"}, Desc: "assign"},
-			{Keys: []string{"f", "F"}, Desc: "rerun failed / all"},
-			{Keys: []string{"c"}, Desc: "comment"},
-			{Keys: []string{"r"}, Desc: "reply"},
-			{Keys: []string{"+"}, Desc: "react"},
-			{Keys: []string{"x"}, Desc: "resolve thread"},
-			{Keys: []string{"o"}, Desc: "open in browser"},
-			{Keys: []string{"y"}, Desc: "copy URL"},
-			{Keys: []string{":"}, Desc: "command line"},
-			{Keys: []string{"p"}, Desc: "Claude /pr session"},
-			{Keys: []string{"v"}, Desc: "review with revdiff"},
-			{Keys: []string{"C"}, Desc: "CI of default branch"},
-		},
-	}
-}
-
-// HelpSection is one titled group of bindings in the help overlay.
+// HelpSection is one titled group of lines in the help overlay.
 type HelpSection struct {
-	Title    string
-	Bindings []Binding
+	Title string
+	Lines []HelpLine
 }
 
-// HelpFor returns the help sections for the focused pane.
-func (k KeyMap) HelpFor(f Focus) []HelpSection {
-	global := HelpSection{Title: "Global", Bindings: []Binding{
-		k.Help, k.Refresh, k.FocusSwitch, k.FocusList, k.FocusDetail, k.Close, k.Quit,
-	}}
-	actions := HelpSection{Title: "PR actions", Bindings: k.Actions}
-	if f == FocusList {
-		return []HelpSection{{Title: "List pane", Bindings: k.List}, actions, global}
-	}
-	return []HelpSection{{Title: "Detail pane", Bindings: k.Detail}, actions, global}
-}
-
-// builtinKeys returns every key of the key map. For a two-key sequence
-// such as "gg" or "za", it also returns the first key, because the panes
-// keep that key as a pending prefix. A key with two runes is a sequence.
-// The named key "up" also has two runes. Its first key "u" is the author
-// filter key, so the set gets no extra key from it.
-func (k KeyMap) builtinKeys() map[string]bool {
-	out := map[string]bool{}
-	add := func(b Binding) {
-		for _, key := range b.Keys {
-			out[key] = true
-			if utf8.RuneCountInString(key) == 2 {
-				r, _ := utf8.DecodeRuneInString(key)
-				out[string(r)] = true
+// helpSections returns the help sections for the focused pane from the
+// live keymap. An action with no binding does not show.
+func (m *Model) helpSections() []HelpSection {
+	km := m.keys.Keymap()
+	lines := func(actions []keymap.Action) []HelpLine {
+		var out []HelpLine
+		for _, a := range actions {
+			if keys := km.KeysFor(a); len(keys) > 0 {
+				out = append(out, HelpLine{Keys: strings.Join(keys, " "), Desc: a.Text()})
 			}
 		}
+		return out
 	}
-	for _, b := range []Binding{k.Quit, k.ForceQuit, k.Help, k.Refresh, k.FocusSwitch, k.FocusList, k.FocusDetail, k.Close} {
-		add(b)
+	pane := HelpSection{Title: "List pane", Lines: lines(listActions)}
+	if m.focus == FocusDetail {
+		pane = HelpSection{Title: "Detail pane", Lines: lines(detailActions)}
 	}
-	for _, list := range [][]Binding{k.List, k.Detail, k.Actions} {
-		for _, b := range list {
-			add(b)
-		}
+	actions := HelpSection{Title: "PR actions", Lines: lines(prActions)}
+	for _, c := range m.commands {
+		actions.Lines = append(actions.Lines, lines([]keymap.Action{keymap.CustomAction(c.Name)})...)
 	}
-	return out
+	global := HelpSection{Title: "Global", Lines: lines(globalActions)}
+	fixed := HelpSection{Title: "Fixed keys", Lines: []HelpLine{
+		{Keys: "<Esc>", Desc: "Close a dialog, the help, or the prefix"},
+		{Keys: "<C-c>", Desc: "Quit"},
+	}}
+	return []HelpSection{pane, actions, global, fixed}
 }
 
-// withCommandKeys returns the key map with one help line in the PR
-// actions for each custom command with a key. It returns an error if the
-// key of a command is a built-in key.
-func withCommandKeys(k KeyMap, cmds []config.Command) (KeyMap, error) {
-	builtin := k.builtinKeys()
-	actions := slices.Clone(k.Actions)
-	for _, c := range cmds {
-		if c.Key == "" {
-			continue
-		}
-		if builtin[c.Key] {
-			return k, fmt.Errorf("command %s: key %q is a built-in key", c.Name, c.Key)
-		}
-		actions = append(actions, Binding{Keys: []string{c.Key}, Desc: c.Name})
+// keyText returns the shortest key of the action for a message, for
+// example "<Space>U". It returns the action name if no key is bound.
+func (m *Model) keyText(a keymap.Action) string {
+	if keys := m.keys.Keymap().KeysFor(a); len(keys) > 0 {
+		return keys[0]
 	}
-	k.Actions = actions
-	return k, nil
+	return string(a)
+}
+
+// withCommands returns km with a binding for each custom command that has
+// a key. It returns an error if a key is not valid or conflicts with a
+// binding.
+func withCommands(km *keymap.Keymap, cmds []config.Command) (*keymap.Keymap, error) {
+	list := make([]keymap.Command, len(cmds))
+	for i, c := range cmds {
+		list[i] = keymap.Command{Name: c.Name, Keys: c.Key}
+	}
+	return km.WithCommands(list)
 }

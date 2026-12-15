@@ -31,6 +31,13 @@ func openFinder(t *testing.T, m *Model) {
 	}
 }
 
+// clearQuery removes the query that the finder keeps from the last find.
+func clearQuery(m *Model) {
+	for range []rune(m.topDialog().(*finder).query) {
+		sendKeys(m, "backspace")
+	}
+}
+
 func typeQuery(m *Model, q string) {
 	for _, r := range q {
 		if r == ' ' {
@@ -151,6 +158,7 @@ func TestFinderSkipsFilteredPRs(t *testing.T) {
 	}
 	sendKeys(m, "esc")
 	openFinder(t, m)
+	clearQuery(m)
 	if got := finderIDs(m); slices.Contains(got, "O2") || !slices.Contains(got, "M1") {
 		t.Fatalf("matches %v", got)
 	}

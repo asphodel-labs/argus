@@ -12,6 +12,7 @@ import (
 
 	"github.com/asphodel-labs/argus/internal/config"
 	"github.com/asphodel-labs/argus/internal/execx"
+	"github.com/asphodel-labs/argus/internal/keymap"
 	"github.com/asphodel-labs/argus/internal/model"
 	"github.com/asphodel-labs/argus/internal/poller"
 )
@@ -122,7 +123,8 @@ type Options struct {
 	// PR before the detail pane loads it. Zero disables the auto load.
 	AutoLoadDelay time.Duration
 	Styles        Styles
-	Keys          KeyMap
+	// Keymap holds the key bindings. It is keymap.Default when nil.
+	Keymap *keymap.Keymap
 	// Me is the login of the user. It drives the derived PR status.
 	Me string
 	// BotLogins are the logins that the bot filter counts as bots.
@@ -153,7 +155,11 @@ type Model struct {
 	// pbcopy is true on macOS. Then the y key also runs pbcopy.
 	pbcopy bool
 	styles Styles
-	keys   KeyMap
+	// keys is the key engine: the keymap and the pending prefix.
+	keys keymap.Engine
+	// findQuery is the last query of the PR finder. find_next and
+	// find_prev use it.
+	findQuery string
 
 	width, height int
 	focus         Focus
@@ -179,18 +185,18 @@ type Model struct {
 	reviewing map[string]bool
 }
 
-// New returns the root model. A zero Options.Keys gives DefaultKeyMap.
-// New returns an error if the key of a custom command is a built-in key.
+// New returns the root model. New returns an error if the key of a custom
+// command is not valid, or conflicts with a binding of the keymap.
 func New(opts Options) (*Model, error) {
 	ctx := opts.Context
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	keys := opts.Keys
-	if keys.Quit.Keys == nil {
-		keys = DefaultKeyMap()
+	km := opts.Keymap
+	if km == nil {
+		km = keymap.Default()
 	}
-	keys, err := withCommandKeys(keys, opts.Commands)
+	km, err := withCommands(km, opts.Commands)
 	if err != nil {
 		return nil, err
 	}
@@ -218,7 +224,7 @@ func New(opts Options) (*Model, error) {
 		notifier:      opts.Notifier,
 		detailer:      opts.Detail,
 		styles:        opts.Styles,
-		keys:          keys,
+		keys:          keymap.NewEngine(km),
 		width:         80,
 		height:        24,
 		list:          newListPane(opts.Me, opts.BotLogins, opts.Now),
@@ -287,6 +293,10 @@ func (m *Model) Init() tea.Cmd {
 // snapshot.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.update(msg)
+	if len(m.dialogs) > 0 {
+		// The keymap and the prefix work only when no dialog is open.
+		m.keys.Reset()
+	}
 	if load := m.followCursor(); load != nil {
 		cmd = tea.Batch(cmd, load)
 	}
@@ -303,6 +313,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.resize()
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
+	case keymap.TimeoutMsg:
+		m.keys.Timeout(msg)
 	case tea.MouseClickMsg, tea.MouseWheelMsg:
 		return m.handleMouse(msg.(tea.MouseMsg))
 	case PushDialogMsg:
@@ -354,56 +366,84 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	return nil
 }
 
+// handleKey gives the key to the top dialog first. A key that the dialog
+// does not handle can close the dialog (esc) or quit. With no dialog, the
+// key goes to the key engine.
 func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
+	s := msg.String()
 	if n := len(m.dialogs); n > 0 {
 		d, cmd, handled := m.dialogs[n-1].Update(msg)
 		m.dialogs[n-1] = d
 		if handled {
 			return cmd
 		}
-	}
-
-	k := m.keys
-	switch {
-	case k.Quit.Matches(msg), k.ForceQuit.Matches(msg):
-		return m.requestQuit()
-	case k.Close.Matches(msg):
-		if m.help {
-			m.help = false
-		} else {
+		switch {
+		case s == "ctrl+c" || m.keys.Keymap().Action(s) == keymap.ActQuit:
+			return m.requestQuit()
+		case s == "esc":
 			m.popDialog()
 		}
 		return nil
 	}
-	if len(m.dialogs) > 0 {
+	switch {
+	case s == "ctrl+c":
+		return m.requestQuit()
+	case s == "esc" && len(m.keys.Pending()) == 0:
+		m.help = false
 		return nil
 	}
+	r := m.keys.Feed(s)
+	if r.Pending {
+		return m.keys.Wait()
+	}
+	if r.Action == "" {
+		return nil
+	}
+	return m.runAction(r.Action)
+}
 
-	switch {
-	case k.Help.Matches(msg):
+// runAction runs a bound action. While the help shows, only the global
+// actions work.
+func (m *Model) runAction(a keymap.Action) tea.Cmd {
+	switch a {
+	case keymap.ActQuit:
+		return m.requestQuit()
+	case keymap.ActHelp:
 		m.help = !m.help
-	case k.Refresh.Matches(msg):
+		return nil
+	case keymap.ActRefresh:
 		if m.poller != nil {
 			m.poller.RefreshNow()
 		}
 		return m.status.SetMessage("refresh requested")
-	case k.FocusSwitch.Matches(msg):
+	case keymap.ActFocusNext, keymap.ActFocusPrev:
 		m.focus = 1 - m.focus
-	case k.FocusList.Matches(msg):
+		return nil
+	case keymap.ActFocusLeft:
 		m.focus = FocusList
-	case k.FocusDetail.Matches(msg):
+		return nil
+	case keymap.ActFocusRight:
 		m.focus = FocusDetail
-	case m.help:
-	default:
-		if cmd, ok := m.handleActionKey(msg); ok {
-			return cmd
-		}
-		if m.focus == FocusList {
-			return m.handleListKey(msg)
-		}
-		return m.handleDetailKey(msg)
+		return nil
 	}
-	return nil
+	if m.help {
+		return nil
+	}
+	switch a {
+	case keymap.ActFind:
+		return PushDialog(m.newFinder(m.list.finderEntries()))
+	case keymap.ActFindNext:
+		return m.findStep(1)
+	case keymap.ActFindPrev:
+		return m.findStep(-1)
+	}
+	if cmd, ok := m.handlePRAction(a); ok {
+		return cmd
+	}
+	if m.focus == FocusList {
+		return m.handleListAction(a)
+	}
+	return m.handleDetailAction(a)
 }
 
 // requestQuit quits at once, or opens the quit confirmation if a dialog has
@@ -517,6 +557,9 @@ func (m *Model) View() tea.View {
 	default:
 		main = m.panes(mainHeight)
 	}
+	if m.keys.Popup() {
+		main = m.whichKey(main, mainHeight)
+	}
 	v := tea.NewView(main + "\n" + bottom)
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
@@ -541,21 +584,26 @@ func (m *Model) pane(f Focus, width, height int, content string) string {
 // helpView renders the help sections for the focused pane. It puts the
 // sections side by side when the width permits.
 func (m *Model) helpView() string {
-	sections := m.keys.HelpFor(m.focus)
+	sections := m.helpSections()
 	blocks := make([]string, len(sections))
 	for i, sec := range sections {
+		keyWidth := 0
+		for _, l := range sec.Lines {
+			keyWidth = max(keyWidth, lipgloss.Width(l.Keys))
+		}
 		lines := []string{m.styles.Title.Render(sec.Title)}
-		for _, bind := range sec.Bindings {
-			keys := m.styles.HelpKey.Render(strings.Join(bind.Keys, " "))
-			lines = append(lines, "  "+padRight(keys, 16)+"  "+bind.Desc)
+		for _, l := range sec.Lines {
+			keys := m.styles.HelpKey.Render(l.Keys)
+			lines = append(lines, "  "+padRight(keys, keyWidth)+"  "+l.Desc)
 		}
 		blocks[i] = strings.Join(lines, "\n")
 	}
-	// Try all sections in one row, then the first section beside the
-	// others, then one column.
+	// The sections are the pane, the PR actions, the global keys, and the
+	// fixed keys. Try all sections in one row, then two columns, then one
+	// column.
 	layouts := [][][]string{
 		blockColumns(blocks...),
-		{blocks[:1], blocks[1:]},
+		{{blocks[0], blocks[3]}, blocks[1:3]},
 		{blocks},
 	}
 	var out string
@@ -573,6 +621,18 @@ func (m *Model) helpView() string {
 		}
 	}
 	return out
+}
+
+// whichKey puts the which-key popup over the last lines of main, which has
+// the height h.
+func (m *Model) whichKey(main string, h int) string {
+	popup := strings.Split(keymap.RenderWhichKey(m.keys.PendingText(), m.keys.Hints(), m.width), "\n")
+	lines := strings.Split(main, "\n")
+	if len(popup) > h || len(lines) != h {
+		return main
+	}
+	copy(lines[h-len(popup):], popup)
+	return strings.Join(lines, "\n")
 }
 
 func blockColumns(blocks ...string) [][]string {

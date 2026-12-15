@@ -11,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/asphodel-labs/argus/internal/keymap"
 	"github.com/asphodel-labs/argus/internal/model"
 	"github.com/asphodel-labs/argus/internal/poller"
 )
@@ -71,9 +72,6 @@ type listPane struct {
 	offset int
 	// height is the number of lines in the pane.
 	height int
-
-	// pending is the first key of a two-key sequence: "g" or "z".
-	pending string
 
 	// opened is the ID of the PR that the detail pane shows. The list
 	// marks its row.
@@ -640,67 +638,53 @@ func age(d time.Duration) string {
 // authorFilterMsg sets the author filter. An empty login shows all authors.
 type authorFilterMsg struct{ login string }
 
-// handleListKey handles a key press of the focused list pane.
-func (m *Model) handleListKey(msg tea.KeyPressMsg) tea.Cmd {
+// handleListAction runs an action of the focused list pane.
+func (m *Model) handleListAction(a keymap.Action) tea.Cmd {
 	l := &m.list
-	s := msg.String()
-	if p := l.pending; p != "" {
-		l.pending = ""
-		switch p + s {
-		case "gg":
-			l.setCursor(0)
-			return nil
-		case "za":
-			l.toggleFold()
-			return nil
-		}
-	}
-	switch s {
-	case "g", "z":
-		l.pending = s
-	case "j", "down":
+	switch a {
+	case keymap.ActDown:
 		l.move(1)
-	case "k", "up":
+	case keymap.ActUp:
 		l.move(-1)
-	case "G", "end":
-		l.setCursor(len(l.rows) - 1)
-	case "home":
+	case keymap.ActTop:
 		l.setCursor(0)
-	case "ctrl+d":
+	case keymap.ActBottom:
+		l.setCursor(len(l.rows) - 1)
+	case keymap.ActHalfPageDown:
 		l.move(max(l.height/2, 1))
-	case "ctrl+u":
+	case keymap.ActHalfPageUp:
 		l.move(-max(l.height/2, 1))
-	case "pgdown":
+	case keymap.ActPageDown:
 		l.move(max(l.height, 1))
-	case "pgup":
+	case keymap.ActPageUp:
 		l.move(-max(l.height, 1))
-	case "]":
+	case keymap.ActNextSection:
 		l.jumpSection(1)
-	case "[":
+	case keymap.ActPrevSection:
 		l.jumpSection(-1)
-	case "enter":
+	case keymap.ActToggleFold:
+		l.toggleFold()
+	case keymap.ActSelect:
 		if pr, ok := l.Selected(); ok {
 			m.focus = FocusDetail
 			return m.openPR(pr)
 		}
-	case "space":
+	case keymap.ActLoad:
 		if pr, ok := l.Selected(); ok {
 			return m.openPR(pr)
 		}
-	case "/":
-		return PushDialog(m.newFinder(l.finderEntries()))
-	case "a":
+	case keymap.ActHideApproved:
 		l.filters.HideApproved = !l.filters.HideApproved
 		m.filtersChanged()
-	case "d":
+	case keymap.ActHideDrafts:
 		l.filters.HideDrafts = !l.filters.HideDrafts
 		m.filtersChanged()
-	case "b":
+	case keymap.ActBots:
 		l.filters.Bots = l.filters.Bots.next()
 		m.filtersChanged()
-	case "u":
+	case keymap.ActAuthorFilter:
 		return PushDialog(newAuthorPicker(l.authors(), l.filters.Author))
-	case "m":
+	case keymap.ActLoadMore:
 		return m.loadMore()
 	}
 	return nil

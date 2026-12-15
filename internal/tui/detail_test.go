@@ -129,10 +129,14 @@ func run(m *Model, cmd tea.Cmd) {
 	}
 }
 
+// press gives each key to the model and runs the commands. While a key
+// prefix waits, the command is the which-key timer, so press skips it.
 func press(m *Model, keys ...string) {
 	for _, k := range keys {
 		_, cmd := m.Update(key(k))
-		run(m, cmd)
+		if len(m.keys.Pending()) == 0 {
+			run(m, cmd)
+		}
 	}
 }
 
@@ -309,13 +313,13 @@ func TestDetailCacheHit(t *testing.T) {
 	m := newDetailModel(t, det, clk.Now, detailSnapshot(a, b))
 
 	// Rows: section, group, A, B.
-	press(m, "j", "j", "space", "j", "space")
+	press(m, "j", "j", "space", "l", "j", "space", "l")
 	if n := det.callCount(); n != 2 {
 		t.Fatalf("calls = %d, want 2", n)
 	}
 	// The cache has no time limit: an hour later it still serves A.
 	clk.now = clk.now.Add(time.Hour)
-	press(m, "k", "space")
+	press(m, "k", "space", "l")
 	if n := det.callCount(); n != 2 {
 		t.Fatalf("calls after a cache hit = %d, want 2", n)
 	}
@@ -336,7 +340,7 @@ func TestEnterFocusesDetailSpaceKeepsList(t *testing.T) {
 	m := newDetailModel(t, det, (&clock{now: listNow}).Now, detailSnapshot(a, b))
 
 	// Rows: section, group, A, B.
-	press(m, "j", "j", "space")
+	press(m, "j", "j", "space", "l")
 	if pr, ok := m.Opened(); !ok || pr.ID != "A" || m.Focus() != FocusList {
 		t.Fatalf("after space: opened %q %v, focus %v; want A, list", pr.ID, ok, m.Focus())
 	}
@@ -357,7 +361,7 @@ func TestDetailCursorMoveSendsNoQuery(t *testing.T) {
 		t.Fatalf("calls after cursor moves = %d, want 0", n)
 	}
 	// Rows: section, group, A, B. The detail pane follows the cursor.
-	press(m, "g", "g", "j", "j", "space", "j")
+	press(m, "g", "g", "j", "j", "space", "l", "j")
 	if pr, ok := m.Opened(); !ok || pr.ID != "B" || selectedID(t, m) != "B" {
 		t.Fatalf("opened %q %v, cursor on %s; want B open and the cursor on B", pr.ID, ok, selectedID(t, m))
 	}
@@ -400,7 +404,7 @@ func TestDetailEnterLoadsUncachedPR(t *testing.T) {
 		t.Fatalf("calls %d, detail:\n%s", det.callCount(), got)
 	}
 	// enter on the cached PR sends no call.
-	press(m, "h", "enter", "h", "space")
+	press(m, "h", "enter", "h", "space", "l")
 	if n := det.callCount(); n != 1 {
 		t.Fatalf("calls = %d, want 1", n)
 	}
@@ -517,7 +521,7 @@ func TestDetailFullRefreshDropsCache(t *testing.T) {
 	m := newPolledModel(t, det, detailSnapshot(a, b))
 
 	// Rows: section, group, A, B. Load A and B, and show B.
-	press(m, "j", "j", "space", "j", "space")
+	press(m, "j", "j", "space", "l", "j", "space", "l")
 	if n := det.callCount(); n != 2 {
 		t.Fatalf("calls = %d, want 2", n)
 	}
@@ -577,7 +581,7 @@ func TestDetailLoadMoreKeepsCache(t *testing.T) {
 	b := testPR("B", "acme/api", 2, "Second", "bob")
 	det := &fakeDetailer{prs: map[string]model.PR{"A": a, "B": b}}
 	m := newPolledModel(t, det, detailSnapshot(a))
-	press(m, "j", "j", "space")
+	press(m, "j", "j", "space", "l")
 
 	// A load more keeps RefreshedAt and adds B.
 	poll(m, detailSnapshot(a, b))
@@ -596,7 +600,7 @@ func TestDetailRefreshErrorKeepsState(t *testing.T) {
 	det := &fakeDetailer{prs: map[string]model.PR{"A": a}}
 	m := newPolledModel(t, det, detailSnapshot(a, b))
 	poll(m, refreshedSnapshot(time.Minute, a, commented(b, "bob")))
-	press(m, "j", "j", "space")
+	press(m, "j", "j", "space", "l")
 
 	// A failed refresh keeps the snapshot, the cache, and the marks.
 	_, cmd := m.Update(pollerMsg{Err: errors.New("HTTP 502")})
@@ -619,7 +623,7 @@ func TestDetailShownPRLeavesList(t *testing.T) {
 	m := newPolledModel(t, det, detailSnapshot(a, b))
 
 	// Rows: section, group, A, B. Load A, then a refresh drops A.
-	press(m, "j", "j", "space")
+	press(m, "j", "j", "space", "l")
 	poll(m, refreshedSnapshot(time.Minute, commented(b, "bob")))
 
 	// The cursor keeps its index and lands on B. The pane follows B and
@@ -647,7 +651,7 @@ func TestDetailShownPRLeavesListReloadsCursorPR(t *testing.T) {
 	m := newPolledModel(t, det, detailSnapshot(a, b))
 
 	// Rows: section, group, A, B. Load B, then load and show A.
-	press(m, "j", "j", "j", "space", "k", "space")
+	press(m, "j", "j", "j", "space", "l", "k", "space", "l")
 	if got := det.calls; len(got) != 2 || got[1] != "A" {
 		t.Fatalf("calls %v, want [B A]", got)
 	}
@@ -674,7 +678,7 @@ func TestDetailRefreshCursorOnSectionRow(t *testing.T) {
 
 	// Rows: section, group, A, B. Load A, then move to the section row. The
 	// pane keeps A.
-	press(m, "j", "j", "space", "k", "k")
+	press(m, "j", "j", "space", "l", "k", "k")
 
 	// The refresh reloads A, which the pane still shows.
 	poll(m, refreshedSnapshot(time.Minute, a, b))
@@ -948,5 +952,65 @@ func TestDetailMergeQueueChangesWithoutTimestamp(t *testing.T) {
 		if got := detailText(m); strings.Contains(got, "⇥ In merge queue") != queued {
 			t.Fatalf("queued = %v, detail:\n%s", queued, got)
 		}
+	}
+}
+
+func TestDetailScrollKeys(t *testing.T) {
+	m := newDetailModel(t, recordedClient(t, "detail_full.json"), fixedNow, detailSnapshot(fullPR()))
+	m.Update(tea.WindowSizeMsg{Width: 160, Height: 12})
+	press(m, "j", "j", "enter")
+	if m.Focus() != FocusDetail {
+		t.Fatal("enter does not focus the detail pane")
+	}
+	d := &m.detail
+	d.layout()
+	last := len(d.lines) - d.height
+	half := max(d.height/2, 1)
+	if last < d.height {
+		t.Fatalf("the detail has %d lines; the test needs more than two pages", len(d.lines))
+	}
+	for i, s := range []struct {
+		keys []string
+		want int
+	}{
+		{[]string{"j", "j"}, 2},
+		{[]string{"k"}, 1},
+		{[]string{"G"}, last},
+		{[]string{"g", "g"}, 0},
+		{[]string{"ctrl+d"}, half},
+		{[]string{"ctrl+u"}, 0},
+		{[]string{"pgdown"}, d.height},
+		{[]string{"pgup"}, 0},
+		{[]string{"end"}, last},
+		{[]string{"home"}, 0},
+	} {
+		press(m, s.keys...)
+		if d.offset != s.want {
+			t.Fatalf("step %d %v: offset %d, want %d", i, s.keys, d.offset, s.want)
+		}
+	}
+	if m.list.cursor != 2 {
+		t.Fatalf("detail keys moved the list cursor to %d", m.list.cursor)
+	}
+}
+
+func TestLoadKeyInBothPanes(t *testing.T) {
+	a := testPR("A", "acme/api", 1, "First", "alice")
+	det := &fakeDetailer{prs: map[string]model.PR{"A": a}}
+	m := newDetailModel(t, det, fixedNow, detailSnapshot(a))
+
+	// On the section row, <Space>l in the list loads nothing.
+	press(m, "space", "l")
+	if n := det.callCount(); n != 0 {
+		t.Fatalf("calls on the section row = %d, want 0", n)
+	}
+	// Rows: section, group, A. In the detail pane, <Space>l loads the shown
+	// PR, and the focus stays.
+	press(m, "j", "j", "l", "space", "l")
+	if n := det.callCount(); n != 1 || m.Focus() != FocusDetail {
+		t.Fatalf("calls %d, focus %v; want 1, detail", n, m.Focus())
+	}
+	if _, ok := m.detail.cache["A"]; !ok {
+		t.Fatal("the detail of A is not loaded")
 	}
 }

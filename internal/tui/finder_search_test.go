@@ -192,6 +192,7 @@ func TestFinderSearchRow(t *testing.T) {
 	}
 	sendKeys(env.m, "esc")
 	openFinder(t, env.m)
+	clearQuery(env.m)
 	typeQuery(env.m, "#2")
 	// #2 matches 21, 22, 23 by prefix, but no PR has the number 2.
 	rows := finderRowsText(env.m)
@@ -332,6 +333,7 @@ func TestFinderSearchNoMatch(t *testing.T) {
 
 	sendKeys(env.m, "esc")
 	openFinder(t, env.m)
+	clearQuery(env.m)
 	typeQuery(env.m, "backend#6505")
 	env.press("enter")
 	if got := env.m.Status().Message(); got != "no PR backend#6505" {

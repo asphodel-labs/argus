@@ -16,7 +16,7 @@ Hera made him a guardian because some of his eyes were always open. Like him, ar
 - `p` opens a Claude session with `/pr <url>` in a new agterm session. `argus pr <url>` does the same from a shell.
 - The `:` command line converts a PR to a draft, marks it ready, closes it, and runs your custom commands.
 - `y` copies the PR URL.
-- `C` shows the GitHub Actions runs of the default branch of a repo. See [Default-branch CI](#default-branch-ci).
+- `<Space>C` shows the GitHub Actions runs of the default branch of a repo. See [Default-branch CI](#default-branch-ci).
 - A background poller refreshes the data and sends agterm notifications.
 
 argus uses the local `gh` authentication. It needs no separate token.
@@ -156,41 +156,60 @@ argus keeps the marks in memory only. Each start of argus begins with no marks.
 
 ## Keys
 
+The keys come from a keymap. You can change them in `~/.config/argus/keymap.toml`. See [Keymap](#keymap).
+The tables show the default keys. `<leader>` is the leader key, `<Space>` by default.
+An action works on the pane that has the focus.
+
 Global keys:
 
-| Key | Action |
+| Key | Action | Description |
+|---|---|---|
+| `<C-r>` | `refresh` | Refresh now. |
+| `?` | `help` | Show the help. |
+| `q` | `quit` | Quit. argus asks first if a dialog has text that you did not send. |
+| `<Tab>` | `focus_next` | Move the focus to the other pane. |
+| `<S-Tab>` | `focus_prev` | Move the focus to the other pane. |
+| `h`, `<Left>` | `focus_left` | Focus the list pane. |
+| `l`, `<Right>` | `focus_right` | Focus the detail pane. |
+
+These keys are fixed. The keymap cannot change them:
+
+| Key | Effect |
 |---|---|
-| `ctrl+r` | Refresh now. |
-| `?` | Show the help. |
-| `q` / `ctrl+c` | Quit. argus asks first if a dialog has text that you did not send. |
-| `tab` | Switch the pane. |
-| `h` / `l`, `←` / `→` | Focus the list pane / the detail pane. |
-| `esc` | Close a dialog. |
+| `<Esc>` | Clear the key prefix, close the help, or close the top dialog. |
+| `<C-c>` | Quit. argus asks first if a dialog has text that you did not send. |
 
 List pane:
 
-| Key | Action |
-|---|---|
-| `j` / `k`, `↓` / `↑` | Move down / up. |
-| `gg` / `G`, `home` / `end` | Move to the top / the bottom. |
-| `ctrl+d` / `ctrl+u` | Move a half page down / up. |
-| `pgdown` / `pgup` | Move a page down / up. |
-| `]` / `[` | Move to the next / previous section. |
-| `enter` | Load the PR detail if it is not loaded, and move the focus to the detail pane. |
-| `space` | Load the PR detail if it is not loaded. The focus stays in the list. |
-| `za` | Fold the repo group or the section. |
-| `/` | Open the fuzzy finder. A PR number that matches no loaded PR offers a GitHub search. |
-| `a` | Hide the approved PRs. |
-| `d` | Hide the draft PRs. |
-| `b` | Show all PRs, only bot PRs, or no bot PRs. |
-| `u` | Filter by author. |
-| `m` | Load 50 more PRs in an org or Personal section. |
+| Key | Action | Description |
+|---|---|---|
+| `j`, `<Down>` | `down` | Move down. |
+| `k`, `<Up>` | `up` | Move up. |
+| `gg`, `<Home>` | `top` | Move to the top. |
+| `G`, `<End>` | `bottom` | Move to the bottom. |
+| `<C-d>` | `half_page_down` | Move a half page down. |
+| `<C-u>` | `half_page_up` | Move a half page up. |
+| `<PageDown>` | `page_down` | Move a page down. |
+| `<PageUp>` | `page_up` | Move a page up. |
+| `]` | `next_section` | Move to the next section. |
+| `[` | `prev_section` | Move to the previous section. |
+| `<Enter>` | `select` | Load the PR detail if it is not loaded, and move the focus to the detail pane. |
+| `<leader>l` | `load` | Load the PR detail if it is not loaded. The focus stays in the list. |
+| `za` | `toggle_fold` | Fold the repo group or the section. |
+| `/` | `find` | Open the fuzzy finder. A PR number that matches no loaded PR offers a GitHub search. |
+| `n` | `find_next` | Move the cursor to the next PR that the last finder query matches. |
+| `N` | `find_prev` | Move the cursor to the previous PR that the last finder query matches. |
+| `a` | `hide_approved` | Hide the approved PRs. |
+| `d` | `hide_drafts` | Hide the draft PRs. |
+| `b` | `bots` | Show all PRs, only bot PRs, or no bot PRs. |
+| `u` | `author_filter` | Filter by author. |
+| `m` | `load_more` | Load 50 more PRs in an org or Personal section. |
 
 The filter keys `a`, `d`, `b`, and `u` apply to every section except My PRs.
 The detail pane follows the list cursor. On a section, group, or `load more` row, the pane keeps the last PR.
 The pane shows a loaded detail at once. For a PR with no loaded detail, the pane shows `owner/repo#n  Press enter to load.`
 If the cursor stays on that PR for 1 second, the pane loads it.
-`enter` and `space` load the detail. A loaded detail stays until the next full refresh.
+`<Enter>` and `<leader>l` load the detail. A loaded detail stays until the next full refresh.
 A full refresh drops all loaded details and loads the detail of the shown PR again.
 The list marks the PR in the detail pane with `●`.
 
@@ -203,6 +222,9 @@ The detail pane lists all PRs of the stack, marks the open PR with `›`, and sh
 The fuzzy finder searches the PRs that the list shows after the filters. It also searches the folded groups and sections.
 It matches the title, the number (`812` or `#812`), the repo, and the author.
 `enter` moves the cursor to the PR, unfolds its group and section, and opens the PR. The focus moves to the detail pane.
+The finder keeps the last query. The next `/` opens the finder with this query.
+`n` and `N` move the list cursor to the next or the previous visible PR row that the last query matches. They work in both panes, and they wrap at the end of the list.
+The detail pane follows the cursor. With no query or no match, the status bar shows a message.
 
 The list loads only the newest PRs of each section, so the finder can miss an older PR.
 A query can name a PR by number: `6505`, `#6505`, `repo#6505`, or `owner/repo#6505`. The repo and the owner match without case.
@@ -215,37 +237,49 @@ The action keys work on a PR that you open this way. `M` on a closed or merged P
 
 Detail pane:
 
-| Key | Action |
-|---|---|
-| `j` / `k`, `↓` / `↑` | Scroll down / up. |
-| `gg` / `G`, `home` / `end` | Scroll to the top / the bottom. |
-| `ctrl+d` / `ctrl+u` | Scroll a half page down / up. |
-| `pgdown` / `pgup` | Scroll a page down / up. |
-| `]` / `[` | Move to the next / previous thread. |
-| `za` | Fold the thread. |
+| Key | Action | Description |
+|---|---|---|
+| `j`, `<Down>` | `down` | Scroll down. |
+| `k`, `<Up>` | `up` | Scroll up. |
+| `gg`, `<Home>` | `top` | Scroll to the top. |
+| `G`, `<End>` | `bottom` | Scroll to the bottom. |
+| `<C-d>` | `half_page_down` | Scroll a half page down. |
+| `<C-u>` | `half_page_up` | Scroll a half page up. |
+| `<PageDown>` | `page_down` | Scroll a page down. |
+| `<PageUp>` | `page_up` | Scroll a page up. |
+| `]` | `next_section` | Move to the next thread, comment, or review. |
+| `[` | `prev_section` | Move to the previous thread, comment, or review. |
+| `za` | `toggle_fold` | Fold the thread. |
+| `<leader>l` | `load` | Load the detail of the shown PR if it is not loaded. |
+| `/` | `find` | Open the fuzzy finder. |
+| `n` | `find_next` | Move the list cursor to the next PR of the last finder query. |
+| `N` | `find_prev` | Move the list cursor to the previous PR of the last finder query. |
 
 PR actions work in both panes. They act on the PR in the detail pane. The pane header shows the ref of that PR.
 This PR is the PR under the cursor, or the last PR when the cursor is on a section, group, or `load more` row.
 With no PR in the detail pane, the actions show "move the cursor to a PR".
 
-| Key | Action |
-|---|---|
-| `A` | Approve. |
-| `M` | Merge. The dialog keeps the last merge method for each repo. If branch protection blocks the merge and the checks are pending, the dialog enables auto-merge. |
-| `U` | Update the branch. Merge the base branch into the head branch, or rebase the head branch on the base branch. |
-| `R` | Request a review. Type to filter the users, `space` checks a user, and `enter` sends. The requested teams and bots stay. |
-| `@` | Assign users. The user list works as for `R`. |
-| `f` / `F` | Rerun the failed checks / all checks. |
-| `c` | Comment. |
-| `r` | Reply to a thread. |
-| `+` | Add a reaction. |
-| `x` | Resolve a thread. |
-| `o` | Open the PR in the browser. |
-| `y` | Copy the PR URL to the clipboard. |
-| `:` | Open the command line. |
-| `p` | Open a Claude `/pr` session. |
-| `v` | Review with revdiff. |
-| `C` | Show the CI runs of the default branch. The repo comes from the list cursor, not from the PR in the detail pane. See [Default-branch CI](#default-branch-ci). |
+| Key | Action | Description |
+|---|---|---|
+| `A` | `approve` | Approve. |
+| `M` | `merge` | Merge. The dialog keeps the last merge method for each repo. If branch protection blocks the merge and the checks are pending, the dialog enables auto-merge. |
+| `<leader>U` | `update_branch` | Update the branch. Merge the base branch into the head branch, or rebase the head branch on the base branch. |
+| `<leader>R` | `request_review` | Request a review. Type to filter the users, `space` checks a user, and `enter` sends. These are dialog keys, so `space` is not the leader key here. The requested teams and bots stay. |
+| `<leader>@` | `assign` | Assign users. The user list works as for `request_review`. |
+| `<leader>f` | `rerun_failed` | Rerun the failed checks. |
+| `<leader>F` | `rerun_all` | Rerun all checks. |
+| `c` | `comment` | Comment. |
+| `r` | `reply` | Reply to a thread. |
+| `+` | `reaction` | Add a reaction. |
+| `x` | `resolve` | Resolve a thread. |
+| `o` | `open` | Open the PR in the browser. |
+| `y` | `copy_url` | Copy the PR URL to the clipboard. |
+| `:` | `command` | Open the command line. |
+| `p` | `claude` | Open a Claude `/pr` session. |
+| `v` | `review` | Review with revdiff. |
+| `<leader>C` | `ci_runs` | Show the CI runs of the default branch. The repo comes from the list cursor, not from the PR in the detail pane. See [Default-branch CI](#default-branch-ci). |
+
+The plain keys `U`, `R`, `@`, `f`, `F`, and `C` have no binding.
 
 `y` writes the URL to the clipboard with OSC 52. On macOS, `y` also runs `pbcopy`, because some terminals block OSC 52.
 
@@ -260,11 +294,42 @@ The mouse also works in the panes:
 argus captures the mouse, so a plain drag does not select text.
 To select text, hold `shift` while you drag. In iTerm2, hold `option`.
 
+## Keymap
+
+argus reads the keymap file `~/.config/argus/keymap.toml` at the start. A missing file gives the default keys.
+The defaults are in [`internal/keymap/default.toml`](internal/keymap/default.toml). Its header lists each action and the fixed keys.
+The file has the same format: an optional top-level `leader`, and one table `[normal]` with the bindings.
+
+```toml
+leader = ","
+
+[normal]
+"<C-a>" = "approve"
+"<leader>u" = "update_branch"
+"gp" = "claude"
+```
+
+- A key is a printable character (`g`, `G`, `+`), or a name in angle brackets: `<Space>`, `<Enter>`, `<Tab>`, `<S-Tab>`, `<BS>`, `<Up>`, `<Down>`, `<Left>`, `<Right>`, `<Home>`, `<End>`, `<PageUp>`, `<PageDown>`, `<lt>` (the `<` character), `<C-x>`, and `<A-x>`. `<leader>` is the leader key.
+- A sequence of keys, for example `gg` or `<leader>U`, is one binding. A key that starts a longer sequence waits for the next key.
+- A user binding replaces each default binding that has the same keys, that starts with the user keys, or that the user keys start with. For example, `"g" = "top"` replaces `gg`, and `gp` replaces nothing.
+- Two user bindings must not conflict by this rule.
+- `leader` moves all `<leader>` bindings, the defaults and yours, to the new key.
+- `<Esc>` and `<C-c>` are fixed keys. A binding cannot use them.
+- A dialog gets each key first, and its keys are fixed. The keymap and the key prefix work only when no dialog is open. One exception: a one-key `quit` binding quits from a dialog that does not use the key.
+
+After a key that starts a sequence (for example `<Space>`, `g`, or `z`), argus waits 500 ms and then shows the which-key popup at the bottom of the screen.
+The popup lists the next keys and their actions, with the custom commands behind the leader.
+A key that completes no sequence clears the prefix and does nothing. `<Esc>` clears the prefix.
+The `?` help builds its lines from the live keymap, so it shows your keys.
+
+A bad keymap file stops the start with `keymap: <path>:<line>: <message>`.
+The errors are a TOML syntax error, an unknown action, an unknown table, a bad key name, and a conflict between two user bindings.
+
 ## Default-branch CI
 
-`C` opens a dialog with the last 20 GitHub Actions runs of the default branch (for example, `main` or `master`).
+`<leader>C` (`<Space>C` by default) opens a dialog with the last 20 GitHub Actions runs of the default branch (for example, `main` or `master`).
 The repo is the repo of the PR row or the repo group row under the list cursor. A folded group row also works.
-On a section row or a `load more` row, `C` shows "move the cursor to a PR or a repo".
+On a section row or a `load more` row, `<leader>C` shows "move the cursor to a PR or a repo".
 
 The dialog title is `CI · owner/name@<branch>`. Each row shows the status, the run number, the workflow, the title, the event, and the age.
 argus drops a run from a fork branch with the same name, so the dialog can show fewer than 20 runs.
@@ -311,7 +376,7 @@ The command runs a shell template in the local clone of the PR repository.
 | Key | Default | Meaning |
 |---|---|---|
 | `name` | required | The name for the command line, `:<name>`. It must be unique, must have no space, and must not be `draft`, `ready`, `close`, or `q`. |
-| `key` | empty | An optional key that runs the command. It must not be a built-in key or the key of another command. `C` is a built-in key: it opens the [default-branch CI](#default-branch-ci) dialog. The help shows the key under the PR actions. |
+| `key` | empty | An optional key sequence that runs the command, in the [keymap](#keymap) form: `"X"`, `"<C-t>"`, or `"<leader>x"`. It must not conflict with a keymap binding or with the key of another command: one must not start with the other. A Bubble Tea name such as `"ctrl+t"` is an error. Use `"<C-t>"`. The help shows the key under the PR actions, and the which-key popup shows a key behind the leader. |
 | `mode` | `background` | `background` or `overlay`. |
 | `run` | required | The shell template. |
 
@@ -451,7 +516,7 @@ These checks need real GitHub and agterm. Nobody did them yet.
 - Run `v` on a real PR. Add line, range, removed-line, and file-level annotations. Check the posted review on github.com.
 - Run `v` with a state directory or a worktree path that has a space or a single quote. Check the revdiff arguments in the overlay.
 - Run `p`. Check that Claude starts in the worktree with `/pr <url>` and finds `gh` and `git` with the fish login shell.
-- Press `C` on a repo with a failed run on the default branch. Check the rows, `L`, `f`, and a repo with `master` as the default branch.
+- Press `<Space>C` on a repo with a failed run on the default branch. Check the rows, `L`, `f`, and a repo with `master` as the default branch.
 - Keep argus open for one hour. Check the notifications and the rate-limit use.
 
 ## Development

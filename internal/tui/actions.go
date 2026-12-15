@@ -11,8 +11,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/asphodel-labs/argus/internal/config"
 	"github.com/asphodel-labs/argus/internal/execx"
 	"github.com/asphodel-labs/argus/internal/gh"
+	"github.com/asphodel-labs/argus/internal/keymap"
 	"github.com/asphodel-labs/argus/internal/model"
 	"github.com/asphodel-labs/argus/internal/review"
 )
@@ -148,54 +150,54 @@ func prRef(pr model.PR) string {
 	return pr.Repo.FullName() + "#" + strconv.Itoa(pr.Number)
 }
 
-// handleActionKey runs the PR action of the key on the opened PR. The
-// detail pane follows the list cursor, so the opened PR is the PR under the
-// cursor, or the last PR when the cursor is on a section, group, or footer
-// row. The pane header shows the ref of that PR. The C key uses the
+// handlePRAction runs a PR action or a custom command on the opened PR.
+// The detail pane follows the list cursor, so the opened PR is the PR under
+// the cursor, or the last PR when the cursor is on a section, group, or
+// footer row. The pane header shows the ref of that PR. ci_runs uses the
 // repository of the list cursor row instead, so it needs no opened PR. ok
-// is false if the key is not an action key.
-func (m *Model) handleActionKey(msg tea.KeyPressMsg) (cmd tea.Cmd, ok bool) {
-	s := msg.String()
-	if s == ":" {
-		m.list.pending, m.detail.pending = "", ""
+// is false if a is not a PR action.
+func (m *Model) handlePRAction(a keymap.Action) (cmd tea.Cmd, ok bool) {
+	if a == keymap.ActCommand {
 		return PushDialog(m.newCommandLine()), true
 	}
-	if s == "C" {
-		m.list.pending, m.detail.pending = "", ""
+	if a == keymap.ActCIRuns {
 		repo, found := m.list.cursorRepo()
 		if !found {
 			return m.status.SetMessage("move the cursor to a PR or a repo"), true
 		}
 		return m.openCIDialog(repo), true
 	}
-	if c, found := m.customByKey(s); found {
-		m.list.pending, m.detail.pending = "", ""
-		return m.runCustom(c), true
+	if name, found := a.Custom(); found {
+		i := slices.IndexFunc(m.commands, func(c config.Command) bool { return c.Name == name })
+		if i < 0 {
+			return nil, true
+		}
+		return m.runCustom(m.commands[i]), true
 	}
-	switch s {
-	case "A", "M", "U", "R", "@", "f", "F", "c", "r", "+", "x", "o", "v", "p", "y":
+	switch a {
+	case keymap.ActApprove, keymap.ActMerge, keymap.ActUpdateBranch, keymap.ActRequestReview, keymap.ActAssign,
+		keymap.ActRerunFailed, keymap.ActRerunAll, keymap.ActComment, keymap.ActReply, keymap.ActReaction,
+		keymap.ActResolve, keymap.ActOpen, keymap.ActReview, keymap.ActClaude, keymap.ActCopyURL:
 	default:
 		return nil, false
 	}
-	m.list.pending, m.detail.pending = "", ""
 	if !m.detail.hasSel {
 		return m.status.SetMessage("move the cursor to a PR"), true
 	}
 	pr := m.detail.sel
-	if s == "o" {
+	switch a {
+	case keymap.ActOpen:
 		return m.openBrowser(pr), true
-	}
-	if s == "y" {
+	case keymap.ActCopyURL:
 		return m.yank(pr), true
-	}
-	if s == "v" || s == "p" {
+	case keymap.ActReview, keymap.ActClaude:
 		// The worktree setup needs the head SHA and the base branch of the
 		// detail. revdiff also needs the body.
 		detail, loaded := m.detail.cache[pr.ID]
 		if !loaded {
 			return m.status.SetMessage("the PR detail is not loaded yet"), true
 		}
-		if s == "p" {
+		if a == keymap.ActClaude {
 			return m.launchClaude(detail.pr), true
 		}
 		return m.startReview(detail.pr), true
@@ -203,29 +205,29 @@ func (m *Model) handleActionKey(msg tea.KeyPressMsg) (cmd tea.Cmd, ok bool) {
 	if m.github == nil {
 		return m.status.SetMessage("GitHub actions are not available"), true
 	}
-	switch s {
-	case "A":
+	switch a {
+	case keymap.ActApprove:
 		return m.approve(pr), true
-	case "c":
+	case keymap.ActComment:
 		return m.comment(pr), true
 	}
 	detail, loaded := m.detail.cache[pr.ID]
 	if !loaded {
 		return m.status.SetMessage("the PR detail is not loaded yet"), true
 	}
-	switch s {
-	case "M":
+	switch a {
+	case keymap.ActMerge:
 		return m.merge(detail.pr), true
-	case "U":
+	case keymap.ActUpdateBranch:
 		return m.updateBranch(detail.pr), true
-	case "R":
+	case keymap.ActRequestReview:
 		return m.requestReview(detail.pr), true
-	case "@":
+	case keymap.ActAssign:
 		return m.assign(detail.pr), true
-	case "f", "F":
-		return m.rerun(detail.pr, s == "f"), true
+	case keymap.ActRerunFailed, keymap.ActRerunAll:
+		return m.rerun(detail.pr, a == keymap.ActRerunFailed), true
 	default:
-		return m.itemAction(detail.pr, s), true
+		return m.itemAction(detail.pr, a), true
 	}
 }
 
@@ -264,7 +266,7 @@ func (m *Model) merge(pr model.PR) tea.Cmd {
 		last, _ = m.merges.MergeMethod(repo)
 	}
 	gh, memory, ref := m.github, m.merges, prRef(pr)
-	d := newMergeDialog(pr, last)
+	d := newMergeDialog(pr, last, m.keyText(keymap.ActUpdateBranch))
 	d.confirm = func(d *mergeDialog, method model.MergeMethod) tea.Cmd {
 		auto := d.auto
 		desc := "merge " + ref
@@ -390,12 +392,12 @@ func (m *Model) currentItem() (detailItem, bool) {
 	return d.items[d.cur], true
 }
 
-// itemAction runs reply (r), react (+), or resolve (x) on the current
-// detail item.
-func (m *Model) itemAction(pr model.PR, s string) tea.Cmd {
+// itemAction runs reply, reaction, or resolve on the current detail item.
+func (m *Model) itemAction(pr model.PR, a keymap.Action) tea.Cmd {
 	it, ok := m.currentItem()
 	if !ok {
-		return m.status.SetMessage("select a thread or a comment with ] and [ in the detail pane")
+		return m.status.SetMessage(fmt.Sprintf("select a thread or a comment with %s and %s in the detail pane",
+			m.keyText(keymap.ActNextSection), m.keyText(keymap.ActPrevSection)))
 	}
 	var thread *model.Thread
 	if it.kind == itemThread {
@@ -403,15 +405,16 @@ func (m *Model) itemAction(pr model.PR, s string) tea.Cmd {
 			thread = &pr.Threads[i]
 		}
 	}
-	switch s {
-	case "r":
+	switch a {
+	case keymap.ActReply:
 		if thread == nil {
-			return m.status.SetMessage("r replies to a review thread; use c for a PR comment")
+			return m.status.SetMessage(fmt.Sprintf("%s replies to a review thread; use %s for a PR comment",
+				m.keyText(keymap.ActReply), m.keyText(keymap.ActComment)))
 		}
 		return m.reply(pr, *thread)
-	case "x":
+	case keymap.ActResolve:
 		if thread == nil {
-			return m.status.SetMessage("x resolves a review thread; select a thread")
+			return m.status.SetMessage(m.keyText(keymap.ActResolve) + " resolves a review thread; select a thread")
 		}
 		return m.resolve(pr, *thread)
 	default:

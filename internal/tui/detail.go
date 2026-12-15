@@ -14,6 +14,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/asphodel-labs/argus/internal/keymap"
 	"github.com/asphodel-labs/argus/internal/model"
 )
 
@@ -83,8 +84,7 @@ type detailPane struct {
 	cur int
 	// folds holds the fold state that the user set with za. Without an
 	// entry, a resolved thread is folded and all other items are open.
-	folds   map[string]bool
-	pending string
+	folds map[string]bool
 
 	// The content lines and the items for the width. dirty asks for a new
 	// layout.
@@ -132,7 +132,7 @@ func (d *detailPane) entry() (detailEntry, bool) {
 // with no current item.
 func (d *detailPane) selectPR(pr model.PR) {
 	if !d.hasSel || d.sel.ID != pr.ID {
-		d.offset, d.cur, d.pending = 0, -1, ""
+		d.offset, d.cur = 0, -1
 		d.dirty = true
 	}
 	d.sel, d.hasSel = pr, true
@@ -284,45 +284,37 @@ func (m *Model) fetchDetail(pr model.PR) tea.Cmd {
 	}
 }
 
-// handleDetailKey handles a key press of the focused detail pane.
-func (m *Model) handleDetailKey(msg tea.KeyPressMsg) tea.Cmd {
+// handleDetailAction runs an action of the focused detail pane.
+func (m *Model) handleDetailAction(a keymap.Action) tea.Cmd {
 	d := &m.detail
 	d.layout()
-	s := msg.String()
-	if p := d.pending; p != "" {
-		d.pending = ""
-		switch p + s {
-		case "gg":
-			d.offset = 0
-			return nil
-		case "za":
-			d.toggleFold()
-			return nil
-		}
-	}
-	switch s {
-	case "g", "z":
-		d.pending = s
-	case "j", "down":
+	switch a {
+	case keymap.ActDown:
 		d.offset++
-	case "k", "up":
+	case keymap.ActUp:
 		d.offset--
-	case "G", "end":
-		d.offset = len(d.lines)
-	case "home":
+	case keymap.ActTop:
 		d.offset = 0
-	case "ctrl+d":
+	case keymap.ActBottom:
+		d.offset = len(d.lines)
+	case keymap.ActHalfPageDown:
 		d.offset += max(d.height/2, 1)
-	case "ctrl+u":
+	case keymap.ActHalfPageUp:
 		d.offset -= max(d.height/2, 1)
-	case "pgdown":
+	case keymap.ActPageDown:
 		d.offset += max(d.height, 1)
-	case "pgup":
+	case keymap.ActPageUp:
 		d.offset -= max(d.height, 1)
-	case "]":
+	case keymap.ActNextSection:
 		d.jumpItem(1)
-	case "[":
+	case keymap.ActPrevSection:
 		d.jumpItem(-1)
+	case keymap.ActToggleFold:
+		d.toggleFold()
+	case keymap.ActLoad:
+		if d.hasSel {
+			return m.openPR(d.sel)
+		}
 	}
 	d.clamp()
 	return nil

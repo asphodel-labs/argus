@@ -9,6 +9,7 @@ import (
 	"text/template"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/asphodel-labs/argus/internal/commands"
 	"github.com/asphodel-labs/argus/internal/config"
@@ -181,11 +182,16 @@ func TestCustomCommandCompletion(t *testing.T) {
 	}
 }
 
-func TestCustomCommandKeyOverlap(t *testing.T) {
-	for _, k := range []string{"A", "g", "z", "?", "enter"} {
+func TestCustomCommandKeyConflict(t *testing.T) {
+	for k, want := range map[string]string{
+		"gg":        `command stack-sync: key "gg" conflicts with the binding "gg" (top)`,
+		"g":         `command stack-sync: key "g" conflicts with the binding "gg" (top)`,
+		"<leader>U": `command stack-sync: key "<leader>U" conflicts with the binding "<leader>U" (update_branch)`,
+		"A":         `command stack-sync: key "A" conflicts with the binding "A" (approve)`,
+		"ctrl+t":    `command stack-sync: key "ctrl+t": "ctrl+t" is a Bubble Tea key name; use "<C-t>"`,
+	} {
 		t.Run(k, func(t *testing.T) {
 			_, err := New(Options{Commands: []config.Command{customCommand("stack-sync", k)}, Styles: testStyles(t)})
-			want := `command stack-sync: key "` + k + `" is a built-in key`
 			if err == nil || err.Error() != want {
 				t.Fatalf("err %v, want %q", err, want)
 			}
@@ -193,14 +199,21 @@ func TestCustomCommandKeyOverlap(t *testing.T) {
 	}
 }
 
-func TestCustomCommandHelp(t *testing.T) {
-	m := mustNew(t, Options{Commands: []config.Command{customCommand("stack-sync", "S"), customCommand("other", "")}, Styles: testStyles(t)})
-	actions := m.keys.HelpFor(FocusList)[1]
-	last := actions.Bindings[len(actions.Bindings)-1]
-	if actions.Title != "PR actions" || len(last.Keys) != 1 || last.Keys[0] != "S" || last.Desc != "stack-sync" {
-		t.Fatalf("last action %v in %q", last, actions.Title)
+func TestCustomCommandLeaderKey(t *testing.T) {
+	fc := &fakeCommander{}
+	env := newCommandModel(t, []config.Command{customCommand("stack-sync", "<leader>x"), customCommand("other", "")}, fc)
+	_, cmd := env.m.Update(key("space"))
+	env.m.Update(cmd())
+	if view := ansi.Strip(env.m.View().Content); !strings.Contains(view, "x → stack-sync") {
+		t.Fatalf("the popup has no stack-sync:\n%s", view)
 	}
-	if n := len(DefaultKeyMap().Actions); len(actions.Bindings) != n+1 {
-		t.Fatalf("%d actions, want %d", len(actions.Bindings), n+1)
+	env.press("x")
+	if cmds, _ := fc.runs(); len(cmds) != 1 || cmds[0].Name != "stack-sync" {
+		t.Fatalf("commands %v", cmds)
+	}
+	actions := env.m.helpSections()[1]
+	last := actions.Lines[len(actions.Lines)-1]
+	if actions.Title != "PR actions" || last != (HelpLine{Keys: "<Space>x", Desc: "stack-sync"}) {
+		t.Fatalf("last action %+v in %q", last, actions.Title)
 	}
 }
