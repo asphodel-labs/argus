@@ -3,6 +3,7 @@ package execx
 import (
 	"context"
 	"testing"
+	"time"
 )
 
 // These tests call /bin/sh, not git, gh, or agtermctl.
@@ -43,5 +44,18 @@ func TestExecCanceledContext(t *testing.T) {
 	_, _, _, err := Exec{}.Run(ctx, "/bin/sh", "-c", "sleep 5")
 	if err == nil {
 		t.Fatal("err = nil, want a context error")
+	}
+}
+
+func TestExecDeadlineWithChild(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, _, _, err := Exec{}.Run(ctx, "/bin/sh", "-c", "sleep 10 & wait")
+	if err == nil {
+		t.Fatal("err = nil, want a context error")
+	}
+	if d := time.Since(start); d >= 5*time.Second {
+		t.Errorf("Run took %v, want less than 5s", d)
 	}
 }

@@ -107,14 +107,14 @@ run = 'agtermctl session info --markdown "**{{.Review}}** review · {{.Waiting}}
 - Modify: `internal/execx/runner.go`
 - Modify: `internal/execx/runner_test.go`
 
-- [ ] add `Hook{Runner execx.Runner; Template *template.Template; User string}` and its `Process(ctx, snap) error` method with the hook flow above
-- [ ] write tests with a fake runner: the first snapshot runs `sh -c` with the rendered line
-- [ ] write tests: the same counts again run nothing; changed counts run the command again
-- [ ] write tests: a non-zero exit returns an error with stderr, and the next snapshot with the same counts runs again
-- [ ] write tests: a runner error returns an error, and the context of the run has a deadline
-- [ ] in `internal/execx/runner.go`, set `cmd.WaitDelay` (1 second) in `Exec.Run`
-- [ ] write a test in `internal/execx/runner_test.go`: `sh -c 'sleep 10 & wait'` with a short context deadline returns in less than 5 seconds
-- [ ] run `make test` - must pass before task 4
+- [x] add `Hook{Runner execx.Runner; Template *template.Template; User string}` and its `Process(ctx, snap) error` method with the hook flow above
+- [x] write tests with a fake runner: the first snapshot runs `sh -c` with the rendered line
+- [x] write tests: the same counts again run nothing; changed counts run the command again
+- [x] write tests: a non-zero exit returns an error with stderr, and the next snapshot with the same counts runs again
+- [x] write tests: a runner error returns an error, and the context of the run has a deadline
+- [x] in `internal/execx/runner.go`, set `cmd.WaitDelay` (1 second) in `Exec.Run`
+- [x] write a test in `internal/execx/runner_test.go`: `sh -c 'sleep 10 & wait'` with a short context deadline returns in less than 5 seconds
+- [x] run `make test` - must pass before task 4
 
 ### Task 4: Run the notifier and the hook from the TUI
 

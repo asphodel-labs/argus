@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 // Runner runs an external command.
@@ -27,6 +28,9 @@ func (Exec) Run(ctx context.Context, name string, args ...string) (string, strin
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
+	// A child of the command can keep the output pipes open after the kill.
+	// WaitDelay makes Run return soon after the kill.
+	cmd.WaitDelay = time.Second
 	err := cmd.Run()
 	if err == nil {
 		return stdout.String(), stderr.String(), 0, nil
