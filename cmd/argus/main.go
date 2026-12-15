@@ -166,7 +166,7 @@ func newNotifier(cfg *config.Config, n tui.Notifier) tui.Notifier {
 	if cfg.StatsHook == nil {
 		return n
 	}
-	return tui.Notifiers{n, &stats.Hook{Runner: execx.Exec{}, Template: cfg.StatsHook, User: cfg.User}}
+	return tui.Notifiers{n, &stats.Hook{Runner: execx.Exec{}, Template: cfg.StatsHook, User: cfg.User, BotLogins: cfg.BotLogins}}
 }
 
 // newWorktrees returns the clone lookup and the worktree setup of cfg.

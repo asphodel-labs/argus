@@ -21,15 +21,22 @@ import (
 type Counts = config.StatsData
 
 // Count returns the stats of snap for the user me.
-// Review is the number of PRs in the needs-review section. Waiting and Ready
+// Review and BotReview are the numbers of PRs in the needs-review section by
+// people and by bots. model.IsBot with botLogins finds the bots. Waiting and Ready
 // are the PRs of the my-PRs section with StatusPendingReview and
 // StatusApproved.
-func Count(snap *poller.Snapshot, me string) Counts {
+func Count(snap *poller.Snapshot, me string, botLogins []string) Counts {
 	var c Counts
 	for _, sec := range snap.Sections {
 		switch sec.Scope.Kind {
 		case poller.ScopeNeedsReview:
-			c.Review = len(sec.PRs)
+			for _, pr := range sec.PRs {
+				if model.IsBot(pr.Author, botLogins) {
+					c.BotReview++
+				} else {
+					c.Review++
+				}
+			}
 		case poller.ScopeMine:
 			for _, pr := range sec.PRs {
 				switch model.DeriveStatus(pr, me) {
@@ -54,6 +61,8 @@ type Hook struct {
 	Runner   execx.Runner
 	Template *template.Template
 	User     string
+	// BotLogins are the logins that count as bots, as in the bot filter.
+	BotLogins []string
 
 	last *Counts // the counts of the last run, nil if that run failed
 }
@@ -63,7 +72,7 @@ type Hook struct {
 // A failed run returns an error and clears the kept counts, so the next
 // snapshot runs again with any counts.
 func (h *Hook) Process(ctx context.Context, snap *poller.Snapshot) error {
-	c := Count(snap, h.User)
+	c := Count(snap, h.User, h.BotLogins)
 	if h.last != nil && *h.last == c {
 		return nil
 	}

@@ -452,7 +452,7 @@ The two times must be different.
 
 ## Stats hook
 
-The `[stats_hook]` table runs a shell command with three PR counts after each refresh.
+The `[stats_hook]` table runs a shell command with four PR counts after each refresh.
 Without the table, or with an empty `run`, argus runs no hook.
 
 For example, this hook shows the counts in the agterm sidebar, on the line under the session row:
@@ -466,7 +466,8 @@ The `run` template uses the Go `text/template` syntax with these fields:
 
 | Field | Value |
 |---|---|
-| `{{.Review}}` | The number of PRs in the Needs my review section. |
+| `{{.Review}}` | The number of PRs by people in the Needs my review section. |
+| `{{.BotReview}}` | The number of PRs by bots in the Needs my review section. |
 | `{{.Waiting}}` | The number of your PRs with the status pending review. |
 | `{{.Ready}}` | The number of your PRs with the status approved. |
 
@@ -475,7 +476,8 @@ argus stops with an error at the start if the template has a syntax error or an 
 
 The count rules:
 
-- `Review` counts each PR of the Needs my review section. The status of the PR has no effect.
+- `Review` and `BotReview` count the PRs of the Needs my review section. The status of the PR has no effect.
+- A PR author is a bot if GitHub gives the author type `Bot`, or if the login is in `bot_logins`. The bot filter uses the same rule.
 - `Waiting` and `Ready` count the PRs of the My PRs section. The status comes from the rules in [PR status](#pr-status).
 - A PR of the My PRs section with CI failed, changes requested, needs reply, a conflict, draft status, or in the merge queue counts as neither `Waiting` nor `Ready`.
 - A PR of the My PRs section that matches no status rule, for example an approved PR with pending CI, counts as `Waiting`.
