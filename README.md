@@ -112,6 +112,7 @@ run = "gh pr checkout {{.Number}}"
 | `[owners]` | empty | A root directory for all repos of one owner. argus looks for a clone at `<dir>/<repo>`. The owner name ignores case. |
 | `[colors]` | ANSI colors | Color overrides. |
 | `[[commands]]` | empty | Custom commands. See [Custom commands](#custom-commands). |
+| `[stats_hook]` | empty | A shell command that gets the PR counts after a refresh. See [Stats hook](#stats-hook). |
 
 `refresh_interval` and `min_refresh_gap` use Go duration syntax, for example `90s` or `10m`. The value must be positive.
 A path that starts with `~/` is relative to your home directory.
@@ -448,6 +449,40 @@ The `quiet_hours` key sets a daily period with no notifications, for example `"2
 The period starts at the first time and stops at the second time. If the second time is earlier, the period goes past midnight.
 In the quiet period, argus records the state and drops the events. It does not send them after the period.
 The two times must be different.
+
+## Stats hook
+
+The `[stats_hook]` table runs a shell command with three PR counts after each refresh.
+Without the table, or with an empty `run`, argus runs no hook.
+
+For example, this hook shows the counts in the agterm sidebar, on the line under the session row:
+
+```toml
+[stats_hook]
+run = 'agtermctl session info --markdown "**{{.Review}}** review · {{.Waiting}} waiting · ^[{{.Ready}} ready](color: \"green\")" --target "$AGTERM_SESSION_ID"'
+```
+
+The `run` template uses the Go `text/template` syntax with these fields:
+
+| Field | Value |
+|---|---|
+| `{{.Review}}` | The number of PRs in the Needs my review section. |
+| `{{.Waiting}}` | The number of your PRs with the status pending review. |
+| `{{.Ready}}` | The number of your PRs with the status approved. |
+
+The fields are integers, so they need no shell quotes.
+argus stops with an error at the start if the template has a syntax error or an unknown field.
+
+The count rules:
+
+- `Waiting` and `Ready` count the PRs of the My PRs section. The status comes from the rules in [PR status](#pr-status).
+- A PR with CI failed, changes requested, needs reply, a conflict, draft status, or in the merge queue goes into no count.
+- A PR that matches no status rule, for example an approved PR with pending CI, counts as `Waiting`.
+
+argus runs `sh -c` with the template. The command inherits the environment of argus, so `$AGTERM_SESSION_ID` is available.
+argus runs the command on the first refresh and then only when a count changes.
+After a non-zero exit, the status bar shows the exit code and stderr, and argus runs the command again on the next refresh.
+argus stops the command after 30 seconds.
 
 ## Review flow
 

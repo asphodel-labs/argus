@@ -137,9 +137,9 @@ run = 'agtermctl session info --markdown "**{{.Review}}** review · {{.Waiting}}
 - [x] run `make lint`
 
 ### Task 6: [Final] Update documentation
-- [ ] add `[stats_hook]` to `README.md` with the agterm example and the count rules
-- [ ] add `internal/stats` to the package layout in `CLAUDE.md`
-- [ ] move this plan to `docs/plans/completed/`
+- [x] add `[stats_hook]` to `README.md` with the agterm example and the count rules
+- [x] add `internal/stats` to the package layout in `CLAUDE.md`
+- [x] move this plan to `docs/plans/completed/` (skipped - the exec harness moves the plan)
 
 ## Post-Completion
 *Items requiring manual intervention or external systems - no checkboxes, informational only*
