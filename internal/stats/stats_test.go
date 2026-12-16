@@ -30,7 +30,7 @@ func TestCount(t *testing.T) {
 		want     Counts
 	}{
 		{"review section", []poller.Section{section(poller.ScopeNeedsReview, other, other, other)}, Counts{Review: 3}},
-		{"bot authors", []poller.Section{section(poller.ScopeNeedsReview, other, botApp, botLogin)}, Counts{Review: 1, BotReview: 2}},
+		{"bot authors", []poller.Section{section(poller.ScopeNeedsReview, other, botApp, botLogin)}, Counts{Review: 3, BotReview: 2}},
 		{"pending", []poller.Section{section(poller.ScopeMine, pending)}, Counts{Waiting: 1}},
 		{"approved", []poller.Section{section(poller.ScopeMine, approved)}, Counts{Ready: 1}},
 		{"draft", []poller.Section{section(poller.ScopeMine, draft)}, Counts{}},

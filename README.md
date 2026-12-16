@@ -492,8 +492,8 @@ The `run` template uses the Go `text/template` syntax with these fields:
 
 | Field | Value |
 |---|---|
-| `{{.Review}}` | The number of PRs by people in the Needs my review section. |
-| `{{.BotReview}}` | The number of PRs by bots in the Needs my review section. |
+| `{{.Review}}` | The number of all PRs in the Needs my review section. |
+| `{{.BotReview}}` | The number of PRs by bots in the Needs my review section. `Review` includes them. |
 | `{{.Waiting}}` | The number of your PRs with the status pending review. |
 | `{{.Ready}}` | The number of your PRs with the status approved. |
 

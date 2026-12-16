@@ -182,9 +182,9 @@ func (c Command) Render(pr model.PR) (string, error) {
 
 // StatsData holds the template fields of the stats hook.
 type StatsData struct {
-	// Review is the number of PRs by people that wait for my review.
+	// Review is the number of all PRs that wait for my review.
 	Review int
-	// BotReview is the number of PRs by bots that wait for my review.
+	// BotReview is the part of Review by bots.
 	BotReview int
 	// Waiting is the number of my PRs that wait for a reviewer.
 	Waiting int

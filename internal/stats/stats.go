@@ -21,8 +21,8 @@ import (
 type Counts = config.StatsData
 
 // Count returns the stats of snap for the user me.
-// Review and BotReview are the numbers of PRs in the needs-review section by
-// people and by bots. model.IsBot with botLogins finds the bots. Waiting and Ready
+// Review is the number of all PRs in the needs-review section. BotReview is
+// the part of Review by bots. model.IsBot with botLogins finds the bots. Waiting and Ready
 // are the PRs of the my-PRs section with StatusPendingReview and
 // StatusApproved.
 func Count(snap *poller.Snapshot, me string, botLogins []string) Counts {
@@ -31,10 +31,9 @@ func Count(snap *poller.Snapshot, me string, botLogins []string) Counts {
 		switch sec.Scope.Kind {
 		case poller.ScopeNeedsReview:
 			for _, pr := range sec.PRs {
+				c.Review++
 				if model.IsBot(pr.Author, botLogins) {
 					c.BotReview++
-				} else {
-					c.Review++
 				}
 			}
 		case poller.ScopeMine:
