@@ -161,14 +161,26 @@ func (d *textDialog) View(width int) string {
 		}
 	}
 	lines = append(lines, "")
-	if d.fromEditor {
-		lines = append(lines, editedView(d.edited, width)...)
-	} else {
-		ta := d.input()
-		ta.SetWidth(width)
-		lines = append(lines, ta.View())
-	}
+	lines = append(lines, d.text(width)...)
 	lines = append(lines, "")
+	lines = append(lines, d.footer(width)...)
+	return strings.Join(lines, "\n")
+}
+
+// text returns the lines of the input, or of the editor text after the
+// editor.
+func (d *textDialog) text(width int) []string {
+	if d.fromEditor {
+		return editedView(d.edited, width)
+	}
+	ta := d.input()
+	ta.SetWidth(width)
+	return strings.Split(ta.View(), "\n")
+}
+
+// footer returns the error line, if any, and the key help line.
+func (d *textDialog) footer(width int) []string {
+	var lines []string
 	if d.err != nil {
 		lines = append(lines, ansi.Wrap("Error: "+firstLine(d.err.Error()), width, ""))
 	}
@@ -182,7 +194,7 @@ func (d *textDialog) View(width int) string {
 	default:
 		lines = append(lines, "[ctrl+s] send  [enter] new line  [ctrl+e] editor  [esc] cancel")
 	}
-	return strings.Join(lines, "\n")
+	return lines
 }
 
 // mergeLabel returns the words of a merge method.

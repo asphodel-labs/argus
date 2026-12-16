@@ -299,7 +299,10 @@ The detail pane folds each thread, PR comment, and review to one line:
 - `Threads (100 of 134)` means that argus loaded only the first 100 threads.
 - `›` marks the current item. `]` and `[` move it. When a scroll moves the current item off the screen, the item at the top of the screen becomes current.
 
-The comment, reply, and approve dialogs:
+A reply opens a text box under the last comment of the thread, so the thread stays on the screen. A PR comment (`c`) and a quote reply of a PR comment or a review open the box at the end of the Conversation list. The pane scrolls so the box stays on the screen. If the detail of the PR is not loaded, the box opens as a dialog.
+While the box is open and the detail pane has the focus, all keys go to the box. `esc` closes it. An open box with text stays open: `r` or `c` on another item shows "send or close the open reply first".
+
+The text box and the approve dialog:
 
 - `enter` adds a new line, `ctrl+s` sends, and `esc` cancels. The arrow keys, `home`, and `end` move the cursor.
 - `ctrl+e` opens the text in `$VISUAL`, `$EDITOR`, or `vi`. After you save and quit, the dialog shows the text read-only. Check it, then press `ctrl+s` to send it or `ctrl+e` to edit it again. A failed editor keeps the text and shows the error.

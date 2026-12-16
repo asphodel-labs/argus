@@ -29,6 +29,7 @@ See `README.md` for the features and `docs/plans/` for the design.
 - `internal/tui`: the Bubble Tea model, the list and detail panes, the dialogs, and the status bar.
   After each message, `Model.Update` runs `followCursor` and then `syncDetail`. Put a cursor-driven change of the detail pane or the marks there, not in each key handler.
   `m.action` closes its origin dialog on success. A dialog that stays open after an action (for example `ciDialog`) sends its own result message with the dialog pointer. `handleCIRuns` drops a load result for a dialog that is not on the stack. `handleCIAction` keeps an action result for a closed dialog: it shows the result in the status bar and skips the reload.
+  The reply and comment `textDialog` is the inline box of the detail pane (`m.detail.compose`), not a dialog on the stack. `handleActionDone`, `handleEditorDone`, `requestQuit`, and the paste check it separately.
 
 ## Runner pattern
 

@@ -67,10 +67,14 @@ func openEditor(d *textDialog, text string) tea.Cmd {
 // handleEditorDone gives the editor result to its dialog. The result is
 // dropped if the dialog is closed.
 func (m *Model) handleEditorDone(msg editorDoneMsg) {
-	if !slices.Contains(m.dialogs, Dialog(msg.dialog)) {
+	box := m.detail.compose != nil && m.detail.compose.d == msg.dialog
+	if !box && !slices.Contains(m.dialogs, Dialog(msg.dialog)) {
 		return
 	}
 	msg.dialog.editorDone(msg)
+	if box {
+		m.detail.showCompose()
+	}
 }
 
 // editorDone keeps the saved text exactly, with its tabs. On an error the

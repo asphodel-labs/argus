@@ -48,7 +48,7 @@ func TestEditorTextIsSentExactly(t *testing.T) {
 	env.press("c")
 	env.typeText("hi")
 	env.send(ctrlE)
-	d := env.m.topDialog().(*textDialog)
+	d := env.input()
 	if !d.fromEditor || d.err != nil {
 		t.Fatalf("after the editor: fromEditor %v err %v", d.fromEditor, d.err)
 	}
@@ -73,7 +73,7 @@ func TestEditorAgainStartsFromSavedText(t *testing.T) {
 	env.typeText("a")
 	env.send(ctrlE)
 	env.send(ctrlE)
-	if d := env.m.topDialog().(*textDialog); d.edited != "a++" || !d.Unsent() {
+	if d := env.input(); d.edited != "a++" || !d.Unsent() {
 		t.Fatalf("edited %q", d.edited)
 	}
 }
@@ -84,7 +84,7 @@ func TestEditorFailureKeepsText(t *testing.T) {
 	env.press("c")
 	env.typeText("keep")
 	env.send(ctrlE)
-	d := env.m.topDialog().(*textDialog)
+	d := env.input()
 	if d.fromEditor || d.value() != "keep" || !strings.Contains(env.dialogText(), "Error: editor: exit status 3") {
 		t.Fatalf("after a failed editor: fromEditor %v text %q\n%s", d.fromEditor, d.value(), env.dialogText())
 	}
@@ -106,7 +106,7 @@ func TestEditorDoesNotStart(t *testing.T) {
 	env.press("c")
 	env.typeText("keep")
 	env.send(ctrlE)
-	if d := env.m.topDialog().(*textDialog); d.fromEditor || d.value() != "keep" || !strings.Contains(env.dialogText(), "Error: editor:") {
+	if d := env.input(); d.fromEditor || d.value() != "keep" || !strings.Contains(env.dialogText(), "Error: editor:") {
 		t.Fatalf("dialog:\n%s", env.dialogText())
 	}
 	assertRemoved(t, paths)

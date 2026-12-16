@@ -86,6 +86,11 @@ type detailPane struct {
 	// entry, a resolved thread is folded and all other items are open.
 	folds map[string]bool
 
+	// compose is the inline reply box, or nil. composeEnd is the index of
+	// the last line of the box in the content lines, or -1.
+	compose    *composeBox
+	composeEnd int
+
 	// The content lines and the items for the width. dirty asks for a new
 	// layout.
 	lines []string
@@ -393,8 +398,11 @@ func (d *detailPane) toggleFold() {
 }
 
 // isFolded returns the fold state of an item. Without a user choice, every
-// item starts folded.
+// item starts folded. A thread with the inline box is always open.
 func (d *detailPane) isFolded(key string) bool {
+	if c := d.compose; c != nil && c.key == key && d.hasSel && d.sel.ID == c.prID {
+		return false
+	}
 	if f, ok := d.folds[key]; ok {
 		return f
 	}
@@ -443,6 +451,7 @@ func (d *detailPane) layout() {
 		return
 	}
 	b := &detailBuilder{d: d, width: d.width}
+	d.composeEnd = -1
 	b.build(e.pr)
 	d.lines, d.items = b.lines, b.items
 	if d.cur >= len(d.items) {
@@ -547,6 +556,7 @@ func (b *detailBuilder) build(pr model.PR) {
 			for _, c := range t.Comments {
 				b.comment(c.Author.Login, c.CreatedAt, c.Body, c.Reactions)
 			}
+			b.composer(pr, t.ID)
 		})
 	}
 	b.conversation(pr)
@@ -710,6 +720,7 @@ func (b *detailBuilder) conversation(pr model.PR) {
 		}
 		b.item(e.key, e.kind, head, func() { b.commentBody(e.body, e.reactions) })
 	}
+	b.composer(pr, composeConversation)
 }
 
 // reviewsLine returns the review state of each reviewer. An approval or a

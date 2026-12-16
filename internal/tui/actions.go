@@ -97,6 +97,16 @@ func (m *Model) handleActionDone(msg actionDoneMsg) tea.Cmd {
 	if errors.As(msg.err, &missing) {
 		return func() tea.Msg { return CloneNeededMsg{Missing: missing} }
 	}
+	// The inline box of the detail pane is not on the dialog stack. It
+	// keeps its text on an error and closes on a success.
+	if c := m.detail.compose; c != nil && msg.origin != nil && msg.origin == actionDialog(c.d) {
+		if msg.err != nil {
+			c.d.failed(msg.err)
+			m.detail.showCompose()
+			return nil
+		}
+		m.detail.closeCompose()
+	}
 	if msg.err != nil {
 		if at < 0 {
 			return m.status.SetMessage(msg.desc + " failed: " + errLine(msg.err))
@@ -253,7 +263,7 @@ func (m *Model) comment(pr model.PR) tea.Cmd {
 			return "", gh.AddComment(ctx, pr.ID, body)
 		})
 	}
-	return PushDialog(d)
+	return m.openCompose(pr, composeConversation, d)
 }
 
 // merge opens the merge dialog for the detail of the PR. The merge sends
@@ -489,10 +499,11 @@ func (m *Model) quoteComment(pr model.PR, author, body string) tea.Cmd {
 			return "", gh.AddComment(ctx, pr.ID, body)
 		})
 	}
-	return PushDialog(d)
+	return m.openCompose(pr, composeConversation, d)
 }
 
-// reply opens the thread reply dialog. start is the start text, or "".
+// reply opens the inline reply box under the thread. start is the start
+// text, or "".
 func (m *Model) reply(pr model.PR, t model.Thread, start string) tea.Cmd {
 	gh, ref := m.github, threadRef(t)
 	d := &textDialog{title: "Reply to " + ref}
@@ -504,7 +515,7 @@ func (m *Model) reply(pr model.PR, t model.Thread, start string) tea.Cmd {
 			return "", gh.ReplyToThread(ctx, t.ID, body)
 		})
 	}
-	return PushDialog(d)
+	return m.openCompose(pr, t.ID, d)
 }
 
 func (m *Model) resolve(pr model.PR, t model.Thread) tea.Cmd {

@@ -357,6 +357,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case tea.PasteMsg:
 		if p, ok := m.topDialog().(paster); ok {
 			p.paste(msg.Content)
+		} else if len(m.dialogs) == 0 && m.composeActive() {
+			m.detail.compose.d.paste(msg.Content)
+			m.detail.showCompose()
 		}
 	case detailLoadedMsg:
 		m.detail.loaded(msg)
@@ -403,6 +406,9 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.popDialog()
 		}
 		return nil
+	}
+	if m.composeActive() && len(m.keys.Pending()) == 0 {
+		return m.handleComposeKey(msg)
 	}
 	switch {
 	case s == "ctrl+c":
@@ -473,11 +479,13 @@ func (m *Model) requestQuit() tea.Cmd {
 			return nil
 		}
 	}
+	unsent := m.detail.compose != nil && m.detail.compose.d.Unsent()
 	for _, d := range m.dialogs {
-		if d.Unsent() {
-			m.dialogs = append(m.dialogs, &confirmQuitDialog{})
-			return nil
-		}
+		unsent = unsent || d.Unsent()
+	}
+	if unsent {
+		m.dialogs = append(m.dialogs, &confirmQuitDialog{})
+		return nil
 	}
 	return tea.Quit
 }

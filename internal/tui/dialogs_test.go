@@ -291,9 +291,25 @@ var ctrlS = tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl}
 func (e *actionEnv) dialogText() string {
 	d := e.m.topDialog()
 	if d == nil {
+		if c := e.m.detail.compose; c != nil {
+			lines := append([]string{c.d.title}, c.d.text(72)...)
+			return ansi.Strip(strings.Join(append(lines, c.d.footer(72)...), "\n"))
+		}
 		return ""
 	}
 	return ansi.Strip(d.View(72))
+}
+
+// input returns the open text input: the top text dialog, or the inline
+// box of the detail pane, or nil.
+func (e *actionEnv) input() *textDialog {
+	if d, ok := e.m.topDialog().(*textDialog); ok {
+		return d
+	}
+	if c := e.m.detail.compose; c != nil {
+		return c.d
+	}
+	return nil
 }
 
 // waitUntil polls cond until it is true or waitTimeout passes.
@@ -536,7 +552,7 @@ func TestCommentErrorKeepsTextSync(t *testing.T) {
 	env.typeText("ab")
 	env.press("enter", "c", "x", "backspace")
 	env.send(ctrlS)
-	d := env.m.topDialog().(*textDialog)
+	d := env.input()
 	if d.value() != "ab\nc" || d.sending || !strings.Contains(env.dialogText(), "Error: boom") {
 		t.Fatalf("dialog after error: text %q sending %v\n%s", d.value(), d.sending, env.dialogText())
 	}
@@ -559,7 +575,7 @@ func TestTextDialogEscWhileSending(t *testing.T) {
 	env.typeText("hi")
 	_, send := env.m.Update(ctrlS)
 	env.press("esc")
-	if d, ok := env.m.topDialog().(*textDialog); !ok || !d.sending {
+	if d := env.input(); d == nil || !d.sending {
 		t.Fatalf("top %T after esc while sending", env.m.topDialog())
 	}
 	drive(env.m, send)
@@ -573,7 +589,7 @@ func TestTextDialogPasteAndUnsent(t *testing.T) {
 	env := newActionModel(t, actionPR())
 	env.press("c")
 	drive(env.m, func() tea.Cmd { _, c := env.m.Update(tea.PasteMsg{Content: "line1\r\nline2"}); return c }())
-	d := env.m.topDialog().(*textDialog)
+	d := env.input()
 	if d.value() != "line1\nline2" || !d.Unsent() {
 		t.Fatalf("text %q unsent %v", d.value(), d.Unsent())
 	}
@@ -926,7 +942,7 @@ func TestTextDialogEditInMiddle(t *testing.T) {
 	env.typeText("ac")
 	env.send(tea.KeyPressMsg{Code: tea.KeyLeft})
 	env.typeText("b")
-	d := env.m.topDialog().(*textDialog)
+	d := env.input()
 	if d.value() != "abc" {
 		t.Fatalf("text %q, want abc", d.value())
 	}
@@ -985,8 +1001,8 @@ func TestQuoteReply(t *testing.T) {
 			env := newActionModel(t, actionPR())
 			env.press("l")
 			env.press(tc.keys...)
-			d, ok := env.m.topDialog().(*textDialog)
-			if !ok {
+			d := env.input()
+			if d == nil {
 				t.Fatalf("top %T, status %q", env.m.topDialog(), env.m.Status().Message())
 			}
 			if d.title != tc.title || d.value() != tc.text {
