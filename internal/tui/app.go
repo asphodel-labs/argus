@@ -374,6 +374,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.handleUserPickerLoaded(msg)
 	case ciRunsMsg:
 		m.handleCIRuns(msg)
+	case editorDoneMsg:
+		m.handleEditorDone(msg)
 	case ciActionMsg:
 		return m.handleCIAction(msg)
 	case authorFilterMsg:

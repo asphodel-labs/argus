@@ -134,8 +134,8 @@ func TestMouseDetail(t *testing.T) {
 	press(m, "j", "j", "enter")
 	listWidth, _ := m.layout()
 	x := listWidth + 2
+	openAll(m)
 	d := &m.detail
-	d.layout()
 
 	wheel(m, x, 3, tea.MouseWheelDown)
 	if d.offset != wheelLines {

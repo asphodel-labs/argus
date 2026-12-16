@@ -195,7 +195,8 @@ func TestCleanRevdiffApproveError(t *testing.T) {
 		t.Fatalf("dialogs %d, want the approve dialog", env.m.Dialogs())
 	}
 	got := env.dialogText()
-	if !strings.Contains(got, "Error: a pending review exists") || !strings.Contains(got, "ok█") {
+	d, ok := env.m.topDialog().(*textDialog)
+	if !strings.Contains(got, "Error: a pending review exists") || !ok || d.value() != "ok" {
 		t.Fatalf("dialog:\n%s", got)
 	}
 }

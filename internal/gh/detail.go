@@ -92,7 +92,10 @@ var detailQuery = fmt.Sprintf(`query PRDetail($owner: String!, $repo: String!, $
           id
           path
           line
+          originalLine
+          isOutdated
           isResolved
+          hunk: comments(first: 1) { nodes { diffHunk } }
           comments(first: %d) { nodes { ...CommentFields } }
         }
       }
@@ -264,11 +267,18 @@ type prDetailJSON struct {
 	ReviewThreads struct {
 		TotalCount int `json:"totalCount"`
 		Nodes      []struct {
-			ID         string `json:"id"`
-			Path       string `json:"path"`
-			Line       *int   `json:"line"`
-			IsResolved bool   `json:"isResolved"`
-			Comments   struct {
+			ID           string `json:"id"`
+			Path         string `json:"path"`
+			Line         *int   `json:"line"`
+			OriginalLine *int   `json:"originalLine"`
+			IsOutdated   bool   `json:"isOutdated"`
+			IsResolved   bool   `json:"isResolved"`
+			Hunk         struct {
+				Nodes []struct {
+					DiffHunk string `json:"diffHunk"`
+				} `json:"nodes"`
+			} `json:"hunk"`
+			Comments struct {
 				Nodes []commentJSON `json:"nodes"`
 			} `json:"comments"`
 		} `json:"nodes"`
@@ -389,9 +399,15 @@ func (c *Client) PRDetail(ctx context.Context, owner, repo string, n int) (model
 
 	pr.ThreadCount = d.ReviewThreads.TotalCount
 	for _, t := range d.ReviewThreads.Nodes {
-		th := model.Thread{ID: t.ID, Path: t.Path, IsResolved: t.IsResolved}
+		th := model.Thread{ID: t.ID, Path: t.Path, IsResolved: t.IsResolved, Outdated: t.IsOutdated}
 		if t.Line != nil {
 			th.Line = *t.Line
+		}
+		if t.OriginalLine != nil {
+			th.OriginalLine = *t.OriginalLine
+		}
+		if len(t.Hunk.Nodes) > 0 {
+			th.Hunk = t.Hunk.Nodes[0].DiffHunk
 		}
 		for _, cm := range t.Comments.Nodes {
 			th.Comments = append(th.Comments, cm.comment())

@@ -250,7 +250,8 @@ Detail pane:
 | `<PageUp>` | `page_up` | Scroll a page up. |
 | `]` | `next_section` | Move to the next thread, comment, or review. |
 | `[` | `prev_section` | Move to the previous thread, comment, or review. |
-| `za` | `toggle_fold` | Fold the thread. |
+| `za` | `toggle_fold` | Fold or open the current thread, comment, or review. |
+| `<Enter>` | `select` | Fold or open the current thread, comment, or review. |
 | `<leader>l` | `load` | Load the detail of the shown PR if it is not loaded. |
 | `/` | `find` | Open the fuzzy finder. |
 | `n` | `find_next` | Move the list cursor to the next PR of the last finder query. |
@@ -270,7 +271,8 @@ With no PR in the detail pane, the actions show "move the cursor to a PR".
 | `<leader>f` | `rerun_failed` | Rerun the failed checks. |
 | `<leader>F` | `rerun_all` | Rerun all checks. |
 | `c` | `comment` | Comment. |
-| `r` | `reply` | Reply to a thread. |
+| `r` | `reply` | Reply to a thread. On a PR comment or a review, start a PR comment that quotes it. |
+| `<leader>r` | `quote_reply` | Reply to a thread and quote its last comment. On a PR comment or a review, the same as `r`. |
 | `+` | `reaction` | Add a reaction. |
 | `x` | `resolve` | Resolve a thread. |
 | `o` | `open` | Open the PR in the browser. |
@@ -281,6 +283,27 @@ With no PR in the detail pane, the actions show "move the cursor to a PR".
 | `<leader>C` | `ci_runs` | Show the CI runs of the default branch. The repo comes from the list cursor, not from the PR in the detail pane. See [Default-branch CI](#default-branch-ci). |
 
 The plain keys `U`, `R`, `@`, `f`, `F`, and `C` have no binding.
+
+The detail pane folds each thread, PR comment, and review to one line:
+
+```
+›▸ internal/gh/detail.go:93  ● · 3 comments · alice 2h ago: Use originalLine here
+ ▸ cmd/argus/main.go:40 · outdated  ✓ resolved · 1 comment · bob 3d ago: Done.
+ ▸ carol commented · 1d ago: Looks good.
+```
+
+- A thread line shows the location, the state, the comment count, and the author, the age, and the first line of the last comment. `●` is an unresolved thread. `●` has the `reply` color when the last comment is not yours.
+- An outdated thread shows the line where it started and `outdated`.
+- Unresolved threads come first, then resolved threads.
+- An open thread shows the last 4 lines of its diff hunk, then its comments.
+- `Threads (100 of 134)` means that argus loaded only the first 100 threads.
+- `›` marks the current item. `]` and `[` move it. When a scroll moves the current item off the screen, the item at the top of the screen becomes current.
+
+The comment, reply, and approve dialogs:
+
+- `enter` adds a new line, `ctrl+s` sends, and `esc` cancels. The arrow keys, `home`, and `end` move the cursor.
+- `ctrl+e` opens the text in `$VISUAL`, `$EDITOR`, or `vi`. After you save and quit, the dialog shows the text read-only. Check it, then press `ctrl+s` to send it or `ctrl+e` to edit it again. A failed editor keeps the text and shows the error.
+- The dialog changes a typed or pasted tab to 4 spaces. To keep the tabs, for example in a `suggestion` block, write the text with `ctrl+e`.
 
 `y` writes the URL to the clipboard with OSC 52. On macOS, `y` also runs `pbcopy`, because some terminals block OSC 52.
 

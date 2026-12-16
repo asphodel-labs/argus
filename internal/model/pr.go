@@ -1,7 +1,10 @@
 // Package model holds the pull request types and the derived status.
 package model
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // Typename values of a GitHub actor.
 const (
@@ -195,11 +198,25 @@ type Review struct {
 
 // Thread is a review thread on a diff line or a file.
 type Thread struct {
-	ID         string
-	Path       string
-	Line       int
+	ID   string
+	Path string
+	// Line is 0 for a file thread and for an outdated thread.
+	Line int
+	// OriginalLine is the line in the diff where the thread started.
+	OriginalLine int
+	// Outdated is true when a later commit changed the line.
+	Outdated   bool
 	IsResolved bool
-	Comments   []Comment
+	// Hunk is the diff hunk of the first comment, up to the commented line.
+	Hunk     string
+	Comments []Comment
+}
+
+// WaitsFor reports whether the thread is unresolved and its last comment is
+// not from me.
+func (t Thread) WaitsFor(me string) bool {
+	last := t.LastComment()
+	return !t.IsResolved && last != nil && !strings.EqualFold(last.Author.Login, me)
 }
 
 // LastComment returns the newest comment of the thread, or nil if the

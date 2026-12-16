@@ -40,6 +40,7 @@ const (
 	ActMerge         Action = "merge"
 	ActComment       Action = "comment"
 	ActReply         Action = "reply"
+	ActQuoteReply    Action = "quote_reply"
 	ActReaction      Action = "reaction"
 	ActResolve       Action = "resolve"
 	ActOpen          Action = "open"
@@ -78,7 +79,7 @@ var actionText = map[Action]string{
 	ActNextSection:   "Next section or thread",
 	ActPrevSection:   "Previous section or thread",
 	ActToggleFold:    "Fold or open",
-	ActSelect:        "Load the PR and focus it",
+	ActSelect:        "Open the PR, or fold the item",
 	ActLoad:          "Load the PR, stay in the list",
 	ActFind:          "Find a PR",
 	ActFindNext:      "Next PR of the find query",
@@ -89,6 +90,7 @@ var actionText = map[Action]string{
 	ActMerge:         "Merge",
 	ActComment:       "Comment",
 	ActReply:         "Reply to the thread",
+	ActQuoteReply:    "Quote reply",
 	ActReaction:      "Add a reaction",
 	ActResolve:       "Resolve the thread",
 	ActOpen:          "Open in the browser",

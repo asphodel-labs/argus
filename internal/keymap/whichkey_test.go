@@ -16,8 +16,8 @@ func TestHints(t *testing.T) {
 	e := NewEngine(nil)
 	e.Feed("space")
 	hints := e.Hints()
-	if len(hints) != 7 {
-		t.Fatalf("hints %+v, want 7", hints)
+	if len(hints) != 8 {
+		t.Fatalf("hints %+v, want 8", hints)
 	}
 	if hints[0].Key != "@" || hints[0].Text != "Assign users" {
 		t.Fatalf("first hint %+v", hints[0])

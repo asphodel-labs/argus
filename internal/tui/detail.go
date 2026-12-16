@@ -309,15 +309,54 @@ func (m *Model) handleDetailAction(a keymap.Action) tea.Cmd {
 		d.jumpItem(1)
 	case keymap.ActPrevSection:
 		d.jumpItem(-1)
-	case keymap.ActToggleFold:
+	case keymap.ActToggleFold, keymap.ActSelect:
 		d.toggleFold()
+		return nil
 	case keymap.ActLoad:
 		if d.hasSel {
 			return m.openPR(d.sel)
 		}
+		return nil
+	default:
+		return nil
 	}
 	d.clamp()
+	d.followScroll()
 	return nil
+}
+
+// followScroll keeps the current item on the screen after a scroll. If the
+// header of the current item left the screen, the item at the top of the
+// screen becomes current: the last item whose header is at or above the
+// offset, else the first item whose header is on the screen. Without such
+// an item, the current item does not change.
+func (d *detailPane) followScroll() {
+	if len(d.items) == 0 {
+		return
+	}
+	top, bottom := d.offset, d.offset+d.height
+	if d.cur >= 0 && d.cur < len(d.items) {
+		if l := d.items[d.cur].line; l >= top && l < bottom {
+			return
+		}
+	}
+	cur := -1
+	for i, it := range d.items {
+		if it.line > top {
+			break
+		}
+		cur = i
+	}
+	if cur < 0 && d.items[0].line < bottom {
+		cur = 0
+	}
+	if cur < 0 || cur == d.cur {
+		return
+	}
+	// The marker of the current item is drawn in layout.
+	d.cur = cur
+	d.dirty = true
+	d.layout()
 }
 
 // clamp keeps the offset inside the content.
@@ -344,7 +383,7 @@ func (d *detailPane) toggleFold() {
 		return
 	}
 	it := d.items[d.cur]
-	d.folds[it.key] = !d.isFolded(it.key, d.defaultFold(it.key))
+	d.folds[it.key] = !d.isFolded(it.key)
 	d.dirty = true
 	d.layout()
 	if it.line < d.offset {
@@ -353,26 +392,13 @@ func (d *detailPane) toggleFold() {
 	d.clamp()
 }
 
-// defaultFold returns the fold state of an item without a user choice. Only
-// a resolved thread starts folded.
-func (d *detailPane) defaultFold(key string) bool {
-	e, ok := d.entry()
-	if !ok {
-		return false
-	}
-	for _, t := range e.pr.Threads {
-		if t.ID == key {
-			return t.IsResolved
-		}
-	}
-	return false
-}
-
-func (d *detailPane) isFolded(key string, def bool) bool {
+// isFolded returns the fold state of an item. Without a user choice, every
+// item starts folded.
+func (d *detailPane) isFolded(key string) bool {
 	if f, ok := d.folds[key]; ok {
 		return f
 	}
-	return def
+	return true
 }
 
 // view renders the visible lines for the inner width and height.
@@ -495,23 +521,29 @@ func (b *detailBuilder) build(pr model.PR) {
 	} else {
 		b.add(b.d.renderBody(pr, b.width))
 	}
-	b.add("", st.Title.Render(fmt.Sprintf("Threads (%d)", len(pr.Threads))))
+	title := fmt.Sprintf("Threads (%d)", len(pr.Threads))
+	if pr.ThreadCount > len(pr.Threads) {
+		title = fmt.Sprintf("Threads (%d of %d)", len(pr.Threads), pr.ThreadCount)
+	}
+	b.add("", st.Title.Render(title))
 	if len(pr.Threads) == 0 {
 		b.add(st.Muted.Render("No review threads."))
 	}
-	for _, t := range pr.Threads {
-		head := t.Path
-		if t.Line > 0 {
-			head += ":" + strconv.Itoa(t.Line)
+	// Unresolved threads first. The GitHub order stays inside each group.
+	threads := slices.Clone(pr.Threads)
+	slices.SortStableFunc(threads, func(a, b model.Thread) int {
+		switch {
+		case a.IsResolved == b.IsResolved:
+			return 0
+		case a.IsResolved:
+			return 1
+		default:
+			return -1
 		}
-		extra := fmt.Sprintf("%d comments", len(t.Comments))
-		if len(t.Comments) == 1 {
-			extra = "1 comment"
-		}
-		if t.IsResolved {
-			extra = "resolved · " + extra
-		}
-		b.item(t.ID, itemThread, t.IsResolved, head+" "+st.Muted.Render(extra), func() {
+	})
+	for _, t := range threads {
+		b.item(t.ID, itemThread, b.threadHead(t), func() {
+			b.hunk(t.Hunk)
 			for _, c := range t.Comments {
 				b.comment(c.Author.Login, c.CreatedAt, c.Body, c.Reactions)
 			}
@@ -520,11 +552,93 @@ func (b *detailBuilder) build(pr model.PR) {
 	b.conversation(pr)
 }
 
+// threadHead returns the header of a thread: the location, the state, the
+// comment count, and, while the thread is folded, the author, the age, and
+// the first line of the last comment. An open state mark has the needs reply
+// color when the thread waits for me.
+func (b *detailBuilder) threadHead(t model.Thread) string {
+	st := b.d.styles
+	head := threadRef(t)
+	if t.Outdated {
+		head += st.Muted.Render(" · outdated")
+	}
+	state, style := "●", st.Muted
+	switch {
+	case t.IsResolved:
+		state = "✓ resolved"
+	case t.WaitsFor(b.d.me):
+		style = st.Status[model.StatusNeedsReply]
+	}
+	count := fmt.Sprintf(" · %d comments", len(t.Comments))
+	if len(t.Comments) == 1 {
+		count = " · 1 comment"
+	}
+	head += "  " + style.Render(state) + st.Muted.Render(count)
+	if last := t.LastComment(); last != nil && b.d.isFolded(t.ID) {
+		head += b.preview(last.Author.Login, last.CreatedAt, last.Body)
+	}
+	return head
+}
+
+// hunkLines is the number of diff hunk lines that an open thread shows.
+const hunkLines = 4
+
+// hunk adds the last hunkLines lines of the diff hunk, without the @@ line,
+// with the added lines green and the removed lines red.
+func (b *detailBuilder) hunk(h string) {
+	if strings.TrimSpace(h) == "" {
+		return
+	}
+	st := b.d.styles
+	lines := strings.Split(strings.TrimRight(strings.ReplaceAll(h, "\r", ""), "\n"), "\n")
+	lines = lines[max(len(lines)-hunkLines, 0):]
+	for _, l := range lines {
+		if strings.HasPrefix(l, "@@") {
+			continue
+		}
+		style := st.Muted
+		switch {
+		case strings.HasPrefix(l, "+"):
+			style = st.MarkGood
+		case strings.HasPrefix(l, "-"):
+			style = st.MarkBad
+		}
+		b.add("   " + style.Render(strings.ReplaceAll(l, "\t", "    ")))
+	}
+}
+
+// preview returns " · author age ago: first line" for a folded header.
+func (b *detailBuilder) preview(author string, at time.Time, body string) string {
+	out := b.d.styles.Muted.Render(" · " + authorName(author) + " " + age(b.d.now().Sub(at)) + " ago")
+	if line := firstText(body); line != "" {
+		out += ": " + line
+	}
+	return out
+}
+
+// authorName returns the login, or "ghost" for a deleted user.
+func authorName(login string) string {
+	if login == "" {
+		return "ghost"
+	}
+	return login
+}
+
+// firstText returns the first line of text that is not empty, trimmed.
+func firstText(s string) string {
+	for _, l := range strings.Split(s, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			return l
+		}
+	}
+	return ""
+}
+
 // item adds a foldable block: the header line and, if the block is open,
 // the content from body.
-func (b *detailBuilder) item(key string, kind itemKind, defFold bool, head string, body func()) {
+func (b *detailBuilder) item(key string, kind itemKind, head string, body func()) {
 	st := b.d.styles
-	folded := b.d.isFolded(key, defFold)
+	folded := b.d.isFolded(key)
 	arrow := "▾"
 	if folded {
 		arrow = "▸"
@@ -544,10 +658,7 @@ func (b *detailBuilder) item(key string, kind itemKind, defFold bool, head strin
 // thread comment.
 func (b *detailBuilder) comment(author string, at time.Time, body string, reactions []model.Reaction) {
 	st := b.d.styles
-	if author == "" {
-		author = "ghost"
-	}
-	line := "   " + lipgloss.NewStyle().Bold(true).Render(author)
+	line := "   " + lipgloss.NewStyle().Bold(true).Render(authorName(author))
 	b.add(line + st.Muted.Render(" · "+age(b.d.now().Sub(at))+" ago"))
 	b.commentBody(body, reactions)
 }
@@ -593,12 +704,11 @@ func (b *detailBuilder) conversation(pr model.PR) {
 		b.add(st.Muted.Render("No comments."))
 	}
 	for _, e := range entries {
-		author := e.author
-		if author == "" {
-			author = "ghost"
+		head := authorName(e.author) + " " + e.verb + st.Muted.Render(" · "+age(b.d.now().Sub(e.at))+" ago")
+		if line := firstText(e.body); line != "" && b.d.isFolded(e.key) {
+			head += ": " + line
 		}
-		head := author + " " + e.verb + st.Muted.Render(" · "+age(b.d.now().Sub(e.at))+" ago")
-		b.item(e.key, e.kind, false, head, func() { b.commentBody(e.body, e.reactions) })
+		b.item(e.key, e.kind, head, func() { b.commentBody(e.body, e.reactions) })
 	}
 }
 

@@ -87,6 +87,9 @@ func TestPRDetailFull(t *testing.T) {
 	if th.ID != "PRRT_1" || th.Path != "upload/retry.go" || th.Line != 17 || th.IsResolved || len(th.Comments) != 2 {
 		t.Errorf("thread 0 = %+v", th)
 	}
+	if th.OriginalLine != 17 || th.Outdated || th.Hunk != "@@ -10,4 +10,8 @@ func retry() {\n \tfor {\n-\t\tn := 2\n+\t\tn := 3" {
+		t.Errorf("thread 0 location and hunk = %d %v %q", th.OriginalLine, th.Outdated, th.Hunk)
+	}
 	wantFirst := model.Comment{
 		ID: "PRRC_1", Author: model.Actor{Login: "bob", Typename: "User"}, Body: "Why three?",
 		CreatedAt: time.Date(2026, 11, 12, 10, 0, 0, 0, time.UTC),
@@ -101,6 +104,12 @@ func TestPRDetailFull(t *testing.T) {
 	th = pr.Threads[1]
 	if th.Line != 0 || !th.IsResolved || len(th.Comments) != 1 || th.Comments[0].Author != (model.Actor{}) {
 		t.Errorf("outdated thread = %+v", th)
+	}
+	if th.OriginalLine != 40 || !th.Outdated || th.Hunk != "" {
+		t.Errorf("outdated thread location and hunk = %d %v %q", th.OriginalLine, th.Outdated, th.Hunk)
+	}
+	if q := ft.requests()[0].Query; !strings.Contains(q, "hunk: comments(first: 1) { nodes { diffHunk } }") {
+		t.Errorf("query has no hunk alias: %q", q)
 	}
 
 	wantComments := []model.Comment{{

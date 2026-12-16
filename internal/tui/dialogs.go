@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -33,16 +34,26 @@ var errEmptyText = errors.New("type a text first")
 const textLines = 10
 
 // textDialog is a dialog with a text input: approve, comment, and reply.
-// enter adds a new line, ctrl+s sends, and esc cancels. esc does not close
+// enter adds a new line, ctrl+s sends, ctrl+e opens the text in the
+// editor, and esc cancels. After the editor, the dialog shows the saved
+// text read-only, so the text keeps its tabs: the input changes a tab to
+// spaces. esc does not close
 // the dialog while the text is sent: a cancel cannot stop the send, and a
 // closed dialog hides its result.
 type textDialog struct {
 	title string
 	// optional is true if the dialog can send an empty text.
 	optional bool
-	text     []rune
-	sending  bool
-	err      error
+	// ta is the text input. input creates it on the first use, so a
+	// dialog literal works.
+	ta    textarea.Model
+	ready bool
+	// edited is the text that the editor saved. fromEditor is true after
+	// the first editor run.
+	edited     string
+	fromEditor bool
+	sending    bool
+	err        error
 	// note returns a warning under the title, or "". It can be nil.
 	note func() string
 	// submit starts the action with the trimmed text.
@@ -65,34 +76,81 @@ func (d *textDialog) Update(msg tea.KeyPressMsg) (Dialog, tea.Cmd, bool) {
 	}
 	switch s {
 	case "ctrl+s":
-		text := strings.TrimSpace(string(d.text))
+		text := strings.TrimSpace(d.current())
 		if text == "" && !d.optional {
 			d.err = errEmptyText
 			return d, nil, true
 		}
 		d.sending, d.err = true, nil
 		return d, d.submit(d, text), true
-	case "enter":
-		d.text = append(d.text, '\n')
-	case "backspace":
-		if n := len(d.text); n > 0 {
-			d.text = d.text[:n-1]
-		}
-	default:
-		d.text = append(d.text, []rune(msg.Text)...)
+	case "ctrl+e":
+		return d, openEditor(d, d.current()), true
 	}
-	return d, nil, true
+	if d.fromEditor {
+		return d, nil, true
+	}
+	ta, cmd := d.input().Update(msg)
+	d.ta = ta
+	return d, cmd, true
 }
 
+// input returns the text input. It creates the input on the first call:
+// no line numbers, no prompt, no colors, a static cursor, and a height
+// that grows with the text up to textLines.
+func (d *textDialog) input() *textarea.Model {
+	if d.ready {
+		return &d.ta
+	}
+	d.ta, d.ready = textarea.New(), true
+	d.ta.ShowLineNumbers = false
+	d.ta.Prompt = ""
+	d.ta.DynamicHeight = true
+	d.ta.MinHeight = 1
+	d.ta.MaxHeight = textLines
+	// Without MaxContentHeight, the textarea blocks a new line at
+	// MaxHeight lines. 10000 is the line limit of the textarea.
+	d.ta.MaxContentHeight = 10000
+	d.ta.SetStyles(textarea.Styles{})
+	d.ta.Focus()
+	return &d.ta
+}
+
+// value returns the text of the input.
+func (d *textDialog) value() string { return d.input().Value() }
+
+// current returns the text that ctrl+s sends: the editor text after the
+// editor, else the input text.
+func (d *textDialog) current() string {
+	if d.fromEditor {
+		return d.edited
+	}
+	return d.value()
+}
+
+// setText replaces the text and puts the cursor at the end.
+func (d *textDialog) setText(text string) { d.input().SetValue(text) }
+
+// paste inserts the text at the cursor. The input changes a tab to spaces.
 func (d *textDialog) paste(text string) {
-	if !d.sending {
-		d.text = append(d.text, []rune(strings.ReplaceAll(text, "\r", ""))...)
+	if !d.sending && !d.fromEditor {
+		d.input().InsertString(strings.ReplaceAll(text, "\r", ""))
 	}
 }
 
 func (d *textDialog) failed(err error) { d.sending, d.err = false, err }
 
-func (d *textDialog) Unsent() bool { return strings.TrimSpace(string(d.text)) != "" }
+func (d *textDialog) Unsent() bool { return strings.TrimSpace(d.current()) != "" }
+
+// editedView returns the first textLines lines of the editor text, wrapped
+// to the width, and a count of the other lines. A tab shows as 4 spaces.
+func editedView(text string, width int) []string {
+	text = strings.ReplaceAll(strings.TrimRight(text, "\n"), "\t", "    ")
+	lines := strings.Split(ansi.Wrap(text, width, ""), "\n")
+	if n := len(lines) - textLines; n > 0 {
+		lines = append(lines[:textLines], fmt.Sprintf("… %d more lines", n))
+	}
+	return lines
+}
 
 func (d *textDialog) View(width int) string {
 	width = max(width, 10)
@@ -103,11 +161,13 @@ func (d *textDialog) View(width int) string {
 		}
 	}
 	lines = append(lines, "")
-	body := strings.Split(ansi.Wrap(string(d.text)+"█", width, ""), "\n")
-	if len(body) > textLines {
-		body = body[len(body)-textLines:]
+	if d.fromEditor {
+		lines = append(lines, editedView(d.edited, width)...)
+	} else {
+		ta := d.input()
+		ta.SetWidth(width)
+		lines = append(lines, ta.View())
 	}
-	lines = append(lines, body...)
 	lines = append(lines, "")
 	if d.err != nil {
 		lines = append(lines, ansi.Wrap("Error: "+firstLine(d.err.Error()), width, ""))
@@ -115,10 +175,12 @@ func (d *textDialog) View(width int) string {
 	switch {
 	case d.sending:
 		lines = append(lines, "Sending…")
+	case d.fromEditor:
+		lines = append(lines, "[ctrl+s] send  [ctrl+e] edit again  [esc] cancel")
 	case d.optional:
-		lines = append(lines, "[ctrl+s] send (text is optional)  [esc] cancel")
+		lines = append(lines, "[ctrl+s] send (text is optional)  [ctrl+e] editor  [esc] cancel")
 	default:
-		lines = append(lines, "[ctrl+s] send  [enter] new line  [esc] cancel")
+		lines = append(lines, "[ctrl+s] send  [enter] new line  [ctrl+e] editor  [esc] cancel")
 	}
 	return strings.Join(lines, "\n")
 }

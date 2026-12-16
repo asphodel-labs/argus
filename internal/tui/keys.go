@@ -20,13 +20,13 @@ var (
 	detailActions = []keymap.Action{
 		keymap.ActDown, keymap.ActUp, keymap.ActTop, keymap.ActBottom,
 		keymap.ActHalfPageDown, keymap.ActHalfPageUp, keymap.ActPageDown, keymap.ActPageUp,
-		keymap.ActNextSection, keymap.ActPrevSection, keymap.ActToggleFold,
+		keymap.ActNextSection, keymap.ActPrevSection, keymap.ActToggleFold, keymap.ActSelect,
 		keymap.ActLoad, keymap.ActFind, keymap.ActFindNext, keymap.ActFindPrev,
 	}
 	prActions = []keymap.Action{
 		keymap.ActApprove, keymap.ActMerge, keymap.ActUpdateBranch, keymap.ActRequestReview, keymap.ActAssign,
-		keymap.ActRerunFailed, keymap.ActRerunAll, keymap.ActComment, keymap.ActReply, keymap.ActReaction,
-		keymap.ActResolve, keymap.ActOpen, keymap.ActCopyURL, keymap.ActCommand, keymap.ActClaude,
+		keymap.ActRerunFailed, keymap.ActRerunAll, keymap.ActComment, keymap.ActReply, keymap.ActQuoteReply,
+		keymap.ActReaction, keymap.ActResolve, keymap.ActOpen, keymap.ActCopyURL, keymap.ActCommand, keymap.ActClaude,
 		keymap.ActReview, keymap.ActCIRuns,
 	}
 	globalActions = []keymap.Action{

@@ -1,6 +1,9 @@
 package model
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Status is the derived status of a PR for the list pane.
 type Status int
@@ -96,16 +99,7 @@ func ciGreen(s CheckState) bool {
 // needsReply reports whether pr has an unresolved thread whose last comment
 // is not from me.
 func needsReply(pr PR, me string) bool {
-	for _, t := range pr.Threads {
-		if t.IsResolved {
-			continue
-		}
-		last := t.LastComment()
-		if last != nil && !strings.EqualFold(last.Author.Login, me) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(pr.Threads, func(t Thread) bool { return t.WaitsFor(me) })
 }
 
 // IsBot reports whether author is a bot. An author is a bot if its GraphQL

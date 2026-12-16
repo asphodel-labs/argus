@@ -537,8 +537,8 @@ func TestCommentErrorKeepsTextSync(t *testing.T) {
 	env.press("enter", "c", "x", "backspace")
 	env.send(ctrlS)
 	d := env.m.topDialog().(*textDialog)
-	if string(d.text) != "ab\nc" || d.sending || !strings.Contains(env.dialogText(), "Error: boom") {
-		t.Fatalf("dialog after error: text %q sending %v\n%s", string(d.text), d.sending, env.dialogText())
+	if d.value() != "ab\nc" || d.sending || !strings.Contains(env.dialogText(), "Error: boom") {
+		t.Fatalf("dialog after error: text %q sending %v\n%s", d.value(), d.sending, env.dialogText())
 	}
 	env.gh.setErr("AddComment", nil)
 	env.send(ctrlS)
@@ -574,13 +574,13 @@ func TestTextDialogPasteAndUnsent(t *testing.T) {
 	env.press("c")
 	drive(env.m, func() tea.Cmd { _, c := env.m.Update(tea.PasteMsg{Content: "line1\r\nline2"}); return c }())
 	d := env.m.topDialog().(*textDialog)
-	if string(d.text) != "line1\nline2" || !d.Unsent() {
-		t.Fatalf("text %q unsent %v", string(d.text), d.Unsent())
+	if d.value() != "line1\nline2" || !d.Unsent() {
+		t.Fatalf("text %q unsent %v", d.value(), d.Unsent())
 	}
 	// q types a q and does not quit.
 	env.press("q")
-	if string(d.text) != "line1\nline2q" {
-		t.Fatalf("text %q", string(d.text))
+	if d.value() != "line1\nline2q" {
+		t.Fatalf("text %q", d.value())
 	}
 }
 
@@ -749,10 +749,6 @@ func TestReplyResolveReactOnThreads(t *testing.T) {
 func TestReactOnCommentAndReview(t *testing.T) {
 	env := newActionModel(t, actionPR())
 	env.press("l", "]", "]", "]")
-	env.press("r")
-	if msg := env.m.Status().Message(); !strings.HasPrefix(msg, "r replies to a review thread") {
-		t.Fatalf("message %q", msg)
-	}
 	env.press("x")
 	if msg := env.m.Status().Message(); !strings.HasPrefix(msg, "x resolves a review thread") {
 		t.Fatalf("message %q", msg)
@@ -922,4 +918,109 @@ func (f *fakeGitHub) BranchRuns(_ context.Context, repo model.Repo, branch strin
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.runs), err
+}
+
+func TestTextDialogEditInMiddle(t *testing.T) {
+	env := newActionModel(t, actionPR())
+	env.press("c")
+	env.typeText("ac")
+	env.send(tea.KeyPressMsg{Code: tea.KeyLeft})
+	env.typeText("b")
+	d := env.m.topDialog().(*textDialog)
+	if d.value() != "abc" {
+		t.Fatalf("text %q, want abc", d.value())
+	}
+	// A paste goes to the cursor too.
+	env.send(tea.KeyPressMsg{Code: tea.KeyHome})
+	drive(env.m, func() tea.Cmd { _, c := env.m.Update(tea.PasteMsg{Content: "x\r\ny"}); return c }())
+	if d.value() != "x\nyabc" {
+		t.Fatalf("text after paste %q", d.value())
+	}
+	env.send(ctrlS)
+	wantCalls(t, env.gh.Calls(), "AddComment PR_1 x\nyabc")
+}
+
+func TestTextDialogSetText(t *testing.T) {
+	d := &textDialog{}
+	d.setText("@bob\n\n> hi\n\n")
+	d.Update(key("x"))
+	if got := d.value(); got != "@bob\n\n> hi\n\nx" {
+		t.Fatalf("text %q: the cursor is not at the end", got)
+	}
+	if !d.Unsent() {
+		t.Fatal("text with a quote is not unsent")
+	}
+}
+
+func TestTextDialogManyLines(t *testing.T) {
+	d := &textDialog{}
+	for range textLines + 5 {
+		d.Update(key("a"))
+		d.Update(key("enter"))
+	}
+	if got := strings.Count(d.value(), "\n"); got != textLines+5 {
+		t.Fatalf("new lines = %d, want %d", got, textLines+5)
+	}
+	// The input shows at most textLines lines.
+	if got := strings.Count(ansi.Strip(d.View(40)), "\n"); got > textLines+4 {
+		t.Fatalf("view has %d lines", got+1)
+	}
+}
+
+func TestQuoteReply(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		keys  []string
+		title string
+		text  string
+		call  string
+	}{
+		{"r on a PR comment", []string{"]", "]", "]", "r"}, "Quote reply to carol", "@carol\n\n> PR comment\n\n", "AddComment PR_1 @carol\n\n> PR comment\n\nok"},
+		{"r on a review", []string{"]", "]", "]", "]", "r"}, "Quote reply to dave", "@dave\n\n> review body\n\n", "AddComment PR_1 @dave\n\n> review body\n\nok"},
+		{"leader r on a PR comment", []string{"]", "]", "]", "space", "r"}, "Quote reply to carol", "@carol\n\n> PR comment\n\n", "AddComment PR_1 @carol\n\n> PR comment\n\nok"},
+		{"leader r on a thread", []string{"]", "space", "r"}, "Reply to a.go:3", "@bob\n\n> second\n\n", "ReplyToThread T1 @bob\n\n> second\n\nok"},
+		{"r on a thread", []string{"]", "r"}, "Reply to a.go:3", "", "ReplyToThread T1 ok"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := newActionModel(t, actionPR())
+			env.press("l")
+			env.press(tc.keys...)
+			d, ok := env.m.topDialog().(*textDialog)
+			if !ok {
+				t.Fatalf("top %T, status %q", env.m.topDialog(), env.m.Status().Message())
+			}
+			if d.title != tc.title || d.value() != tc.text {
+				t.Fatalf("dialog %q text %q, want %q %q", d.title, d.value(), tc.title, tc.text)
+			}
+			env.typeText("ok")
+			env.send(ctrlS)
+			wantCalls(t, env.gh.Calls(), tc.call)
+		})
+	}
+}
+
+func TestQuote(t *testing.T) {
+	for _, tc := range []struct{ author, body, want string }{
+		{"bob", "one\r\n\ntwo  \n", "@bob\n\n> one\n>\n> two\n\n"},
+		{"", "x", "@ghost\n\n> x\n\n"},
+	} {
+		if got := quote(tc.author, tc.body); got != tc.want {
+			t.Errorf("quote(%q, %q) = %q, want %q", tc.author, tc.body, got, tc.want)
+		}
+	}
+}
+
+func TestThreadRefOutdated(t *testing.T) {
+	for _, tc := range []struct {
+		th   model.Thread
+		want string
+	}{
+		{model.Thread{Path: "a.go", Line: 3, OriginalLine: 2}, "a.go:3"},
+		{model.Thread{Path: "a.go", OriginalLine: 2, Outdated: true}, "a.go:2"},
+		{model.Thread{Path: "a.go"}, "a.go"},
+	} {
+		if got := threadRef(tc.th); got != tc.want {
+			t.Errorf("threadRef(%+v) = %q, want %q", tc.th, got, tc.want)
+		}
+	}
 }

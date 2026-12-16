@@ -35,6 +35,7 @@ See `README.md` for the features and `docs/plans/` for the design.
 Every call to `git`, `gh`, `agtermctl`, `revdiff`, or `claude` goes through `execx.Runner`.
 `execx.Exec` is the real runner. Tests give a fake runner that records the arguments and returns set output.
 `Runner.Run` returns an error only when the command cannot start or the context stops it. A non-zero exit gives the exit code and a nil error.
+The `ctrl+e` editor of the text dialogs is the exception: it runs through `tea.ExecProcess`, because it needs the terminal. Tests replace `editorCmd` and `execProcess` in `internal/tui/editor.go`.
 
 ## Test rules
 

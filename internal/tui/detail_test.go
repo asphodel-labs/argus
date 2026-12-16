@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -142,6 +143,17 @@ func press(m *Model, keys ...string) {
 
 func detailText(m *Model) string { return ansi.Strip(m.detail.view()) }
 
+// openAll opens every item of the detail pane.
+func openAll(m *Model) {
+	d := &m.detail
+	d.layout()
+	for _, it := range d.items {
+		d.folds[it.key] = false
+	}
+	d.dirty = true
+	d.layout()
+}
+
 // fullPR is the summary of the recorded PR in detail_full.json.
 func fullPR() model.PR {
 	p := testPR("PR_full", "acme/api", 42, "Add retry to the uploader", "alice")
@@ -152,7 +164,28 @@ func fullPR() model.PR {
 func TestDetailRenderRecordedPR(t *testing.T) {
 	m := newDetailModel(t, recordedClient(t, "detail_full.json"), fixedNow, detailSnapshot(fullPR()))
 	press(m, "j", "j", "enter")
+	// Every item starts folded to a summary line.
 	got := detailText(m)
+	for _, want := range []string{
+		"Threads (2)",
+		"▸ upload/retry.go:17  ● · 2 comments · alice 3d ago: It matches the server limit.",
+		"▸ upload/old.go:40 · outdated  ✓ resolved · 1 comment · ghost 5d ago: Outdated note.",
+		"Conversation (2)",
+		"▸ renovate-bot commented · 6d ago: Bot comment.",
+		"▸ bob reviewed: changes requested · 4d ago: Please add a test.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("folded detail has no %q:\n%s", want, got)
+		}
+	}
+	for _, absent := range []string{"Why three?", "👍 2", "🚀 1"} {
+		if strings.Contains(got, absent) {
+			t.Errorf("folded detail has %q:\n%s", absent, got)
+		}
+	}
+
+	openAll(m)
+	got = detailText(m)
 	for _, want := range []string{
 		"Add retry to the uploader",
 		"✗ CI failed · acme/api#42 · alice · into main",
@@ -165,23 +198,18 @@ func TestDetailRenderRecordedPR(t *testing.T) {
 		"    3 #43 Use the retry in the CLI",
 		"Checks (2)", "✗ test · github-actions", "⏳ lint · github-actions",
 		"Description", "Retry the upload three times.", "No API change.",
-		"Threads (2)",
-		"▾ upload/retry.go:17 2 comments", "bob · 4d ago", "Why three?", "👍 2", "It matches the server limit.",
-		"▸ upload/old.go resolved · 1 comment",
-		"Conversation (2)",
-		"renovate-bot commented · 6d ago", "Bot comment.", "🚀 1",
-		"bob reviewed: changes requested · 4d ago", "Please add a test.",
+		"▾ upload/retry.go:17  ● · 2 comments\n", "bob · 4d ago", "Why three?", "👍 2", "It matches the server limit.",
+		"▾ upload/old.go:40 · outdated  ✓ resolved · 1 comment\n", "Outdated note.",
+		"▾ renovate-bot commented · 6d ago\n", "Bot comment.", "🚀 1",
+		"▾ bob reviewed: changes requested · 4d ago\n", "Please add a test.",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("detail has no %q:\n%s", want, got)
 		}
 	}
-	// The resolved thread starts folded. The pending review of me is not
-	// in the reviews line.
-	for _, absent := range []string{"Outdated note.", "me ("} {
-		if strings.Contains(got, absent) {
-			t.Errorf("detail has %q:\n%s", absent, got)
-		}
+	// The pending review of me is not in the reviews line.
+	if strings.Contains(got, "me (") {
+		t.Errorf("detail has a pending review:\n%s", got)
 	}
 	// The conversation is in time order: the bot comment is older.
 	if strings.Index(got, "Bot comment.") > strings.Index(got, "Please add a test.") {
@@ -744,33 +772,34 @@ func TestDetailThreadFold(t *testing.T) {
 
 	// za without a current item does nothing.
 	press(m, "z", "a")
-	if !strings.Contains(detailText(m), "Why three?") {
-		t.Fatal("za without a current item folded a thread")
+	if strings.Contains(detailText(m), "Why three?") {
+		t.Fatal("za without a current item opened a thread")
 	}
 	press(m, "]")
-	if got := headerLine(t, m, "upload/retry.go"); !strings.HasPrefix(got, "›▾") {
-		t.Fatalf("first thread is not current: %q", got)
-	}
-	press(m, "z", "a")
-	if got := detailText(m); strings.Contains(got, "Why three?") {
-		t.Fatalf("za did not fold the thread:\n%s", got)
-	}
 	if got := headerLine(t, m, "upload/retry.go"); !strings.HasPrefix(got, "›▸") {
-		t.Fatalf("folded thread header: %q", got)
+		t.Fatalf("first thread is not current and folded: %q", got)
 	}
 	press(m, "z", "a")
-	if !strings.Contains(detailText(m), "Why three?") {
-		t.Fatal("second za did not open the thread")
+	if got := detailText(m); !strings.Contains(got, "Why three?") {
+		t.Fatalf("za did not open the thread:\n%s", got)
+	}
+	// The open header has no preview: the comments show below it.
+	if got := headerLine(t, m, "upload/retry.go"); !strings.HasPrefix(got, "›▾") || strings.Contains(got, "server limit") {
+		t.Fatalf("open thread header: %q", got)
+	}
+	press(m, "z", "a")
+	if strings.Contains(detailText(m), "Why three?") {
+		t.Fatal("second za did not fold the thread")
 	}
 
-	// The resolved thread starts folded; za opens it.
+	// za opens the resolved thread.
 	press(m, "]")
 	if got := headerLine(t, m, "upload/old.go"); !strings.HasPrefix(got, "›▸") {
 		t.Fatalf("resolved thread header: %q", got)
 	}
 	press(m, "z", "a")
-	if !strings.Contains(detailText(m), "Outdated note.") {
-		t.Fatal("za did not open the resolved thread")
+	if got := headerLine(t, m, "upload/old.go"); !strings.HasPrefix(got, "›▾") {
+		t.Fatalf("za did not open the resolved thread: %q", got)
 	}
 }
 
@@ -778,8 +807,8 @@ func TestDetailThreadNavigation(t *testing.T) {
 	m := newDetailModel(t, recordedClient(t, "detail_full.json"), fixedNow, detailSnapshot(fullPR()))
 	m.Update(tea.WindowSizeMsg{Width: 160, Height: 12})
 	press(m, "j", "j", "enter", "l")
+	openAll(m)
 	d := &m.detail
-	d.layout()
 	if len(d.items) != 4 {
 		t.Fatalf("items = %d, want 2 threads and 2 conversation entries", len(d.items))
 	}
@@ -1012,5 +1041,267 @@ func TestLoadKeyInBothPanes(t *testing.T) {
 	}
 	if _, ok := m.detail.cache["A"]; !ok {
 		t.Fatal("the detail of A is not loaded")
+	}
+}
+
+// threadPR returns a PR with the threads and the comments for the summary
+// line tests.
+func threadPR() model.PR {
+	pr := fullPR()
+	at := listNow.Add(-2 * time.Hour)
+	c := func(login, body string) model.Comment {
+		return model.Comment{ID: login + body, Author: model.Actor{Login: login}, Body: body, CreatedAt: at}
+	}
+	pr.Threads = []model.Thread{
+		{ID: "R1", Path: "done.go", Line: 3, IsResolved: true, Comments: []model.Comment{c("bob", "ok")}},
+		{ID: "W", Path: "wait.go", Line: 7, Comments: []model.Comment{c("me", "why?"), c("bob", "\n\n  First line  \nsecond line")}},
+		{ID: "M", Path: "mine.go", Line: 9, Comments: []model.Comment{c("bob", "why?"), c("ME", "because")}},
+		{ID: "O", Path: "old.go", OriginalLine: 12, Outdated: true, Comments: []model.Comment{c("bob", "old")}},
+		{ID: "F", Path: "file.go", Comments: []model.Comment{c("bob", "file note")}},
+		{ID: "E", Path: "empty.go", Line: 1},
+	}
+	pr.ThreadCount = 9
+	pr.Comments = []model.Comment{c("carol", "\nLooks good.\nMore text.")}
+	return pr
+}
+
+func TestDetailThreadSummary(t *testing.T) {
+	det := &fakeDetailer{prs: map[string]model.PR{"PR_full": threadPR()}}
+	m := newDetailModel(t, det, fixedNow, detailSnapshot(fullPR()))
+	press(m, "j", "j", "enter")
+	got := detailText(m)
+	for _, want := range []string{
+		"Threads (6 of 9)",
+		"▸ wait.go:7  ● · 2 comments · bob 2h ago: First line\n",
+		"▸ mine.go:9  ● · 2 comments · ME 2h ago: because\n",
+		"▸ old.go:12 · outdated  ● · 1 comment · bob 2h ago: old\n",
+		"▸ file.go  ● · 1 comment · bob 2h ago: file note\n",
+		"▸ empty.go:1  ● · 0 comments\n",
+		"▸ done.go:3  ✓ resolved · 1 comment · bob 2h ago: ok\n",
+		"▸ carol commented · 2h ago: Looks good.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("detail has no %q:\n%s", want, got)
+		}
+	}
+	// Unresolved threads come first, in the GitHub order.
+	order := []string{"wait.go", "mine.go", "old.go", "file.go", "empty.go", "done.go"}
+	for i := 1; i < len(order); i++ {
+		if strings.Index(got, order[i-1]) > strings.Index(got, order[i]) {
+			t.Errorf("%s is after %s:\n%s", order[i-1], order[i], got)
+		}
+	}
+}
+
+func TestDetailThreadSummaryReplyColor(t *testing.T) {
+	st := testStyles(t)
+	det := &fakeDetailer{prs: map[string]model.PR{"PR_full": threadPR()}}
+	m := newDetailModel(t, det, fixedNow, detailSnapshot(fullPR()))
+	press(m, "j", "j", "enter")
+	m.detail.layout()
+	reply := st.Status[model.StatusNeedsReply].Render("●")
+	for _, tc := range []struct {
+		path string
+		want bool
+	}{
+		{"wait.go", true},   // the last comment is from bob
+		{"mine.go", false},  // the last comment is mine, in another case
+		{"empty.go", false}, // no comments
+		{"done.go", false},  // resolved
+	} {
+		var line string
+		for _, it := range m.detail.items {
+			if l := m.detail.lines[it.line]; strings.Contains(ansi.Strip(l), tc.path) {
+				line = l
+			}
+		}
+		if got := strings.Contains(line, reply); got != tc.want {
+			t.Errorf("%s: reply color %v, want %v: %q", tc.path, got, tc.want, line)
+		}
+	}
+}
+
+func TestDetailThreadsTitleAllLoaded(t *testing.T) {
+	m := newDetailModel(t, recordedClient(t, "detail_full.json"), fixedNow, detailSnapshot(fullPR()))
+	press(m, "j", "j", "enter")
+	if got := detailText(m); !strings.Contains(got, "Threads (2)\n") {
+		t.Fatalf("title is not Threads (2):\n%s", got)
+	}
+}
+
+func TestDetailThreadHunk(t *testing.T) {
+	st := testStyles(t)
+	long := "@@ -1,6 +1,6 @@\n a\n b\n c\n-\told\n+\tnew\n d"
+	for _, tc := range []struct {
+		name, hunk string
+		want       []string
+		absent     []string
+	}{
+		{"long hunk shows the last 4 lines", long, []string{"    c", "   -    old", "   +    new", "    d"}, []string{"   a", "   b"}},
+		{"short hunk skips the @@ line", "@@ -1 +1 @@\n-x\n+y", []string{"   -x", "   +y"}, []string{"@@"}},
+		{"no hunk", "", nil, []string{"@@"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pr := fullPR()
+			pr.Threads = []model.Thread{{ID: "T", Path: "a.go", Line: 1, Hunk: tc.hunk,
+				Comments: []model.Comment{{ID: "C", Author: model.Actor{Login: "bob"}, Body: "note", CreatedAt: listNow}}}}
+			det := &fakeDetailer{prs: map[string]model.PR{"PR_full": pr}}
+			m := newDetailModel(t, det, fixedNow, detailSnapshot(fullPR()))
+			press(m, "j", "j", "enter")
+			openAll(m)
+			d := &m.detail
+			head := d.items[0].line
+			// The code lines come between the header and the first comment.
+			var code []string
+			for _, l := range d.lines[head+1:] {
+				if strings.Contains(ansi.Strip(l), "bob ·") {
+					break
+				}
+				code = append(code, ansi.Strip(l))
+			}
+			if len(code) != len(tc.want) {
+				t.Fatalf("code lines = %q, want %q", code, tc.want)
+			}
+			for i, w := range tc.want {
+				if code[i] != w {
+					t.Errorf("line %d = %q, want %q", i, code[i], w)
+				}
+			}
+			got := strings.Join(d.lines, "\n")
+			for _, a := range tc.absent {
+				if strings.Contains(ansi.Strip(strings.Join(code, "\n")), a) {
+					t.Errorf("code has %q", a)
+				}
+			}
+			if tc.hunk == long {
+				for _, want := range []string{st.MarkGood.Render("+    new"), st.MarkBad.Render("-    old")} {
+					if !strings.Contains(got, want) {
+						t.Errorf("no styled %q", ansi.Strip(want))
+					}
+				}
+			}
+		})
+	}
+}
+
+// longThreadPR returns a PR with a long thread A and a short thread B.
+func longThreadPR() model.PR {
+	pr := fullPR()
+	var long []model.Comment
+	for i := range 10 {
+		long = append(long, model.Comment{ID: "A" + strconv.Itoa(i), Author: model.Actor{Login: "bob"}, Body: "line " + strconv.Itoa(i), CreatedAt: listNow})
+	}
+	pr.Threads = []model.Thread{
+		{ID: "A", Path: "a.go", Line: 1, Comments: long},
+		{ID: "B", Path: "b.go", Line: 2, Comments: []model.Comment{{ID: "B0", Author: model.Actor{Login: "bob"}, Body: "short", CreatedAt: listNow}}},
+	}
+	// The PR comments make the content long enough to scroll B to the top.
+	for i := range 10 {
+		pr.Comments = append(pr.Comments, model.Comment{ID: "C" + strconv.Itoa(i), Author: model.Actor{Login: "carol"}, Body: "a\nb\nc", CreatedAt: listNow})
+	}
+	return pr
+}
+
+func TestDetailCursorFollowsScroll(t *testing.T) {
+	det := &fakeDetailer{prs: map[string]model.PR{"PR_full": longThreadPR()}}
+	m := newDetailModel(t, det, fixedNow, detailSnapshot(fullPR()))
+	m.Update(tea.WindowSizeMsg{Width: 160, Height: 12})
+	press(m, "j", "j", "enter")
+	openAll(m)
+	d := &m.detail
+	a, b := d.items[0].line, d.items[1].line
+
+	press(m, "]")
+	if d.cur != 0 || d.offset != a {
+		t.Fatalf("after ]: cur %d offset %d, want 0 and %d", d.cur, d.offset, a)
+	}
+	// j inside the long thread keeps the cursor on it, though its header
+	// left the screen and the header of B is on the screen.
+	press(m, "j")
+	if d.cur != 0 {
+		t.Fatalf("j inside thread A: cur %d, want 0", d.cur)
+	}
+	// Scroll until the top line is the header of B.
+	for i := 0; d.offset < b && i < 100; i++ {
+		press(m, "j")
+	}
+	if d.cur != 1 {
+		t.Fatalf("scroll to thread B: cur %d, want 1", d.cur)
+	}
+	if got := headerLine(t, m, "b.go"); !strings.HasPrefix(got, "›") {
+		t.Fatalf("the marker is not on thread B: %q", got)
+	}
+	if got := headerLine(t, m, "a.go"); strings.HasPrefix(got, "›") {
+		t.Fatalf("the marker stays on thread A: %q", got)
+	}
+	// k back until B leaves the screen at the bottom moves the cursor back.
+	for i := 0; d.offset+d.height > b && i < 100; i++ {
+		press(m, "k")
+	}
+	if d.cur != 0 {
+		t.Fatalf("k back: cur %d, want 0", d.cur)
+	}
+	if got := headerLine(t, m, "a.go"); !strings.HasPrefix(got, "›") {
+		t.Fatalf("the marker is not on thread A: %q", got)
+	}
+	// gg shows no header: the cursor does not change.
+	press(m, "g", "g")
+	if d.offset != 0 || d.cur != 0 {
+		t.Fatalf("gg: offset %d cur %d, want 0 and 0", d.offset, d.cur)
+	}
+}
+
+func TestDetailCursorStartsAtScroll(t *testing.T) {
+	det := &fakeDetailer{prs: map[string]model.PR{"PR_full": longThreadPR()}}
+	m := newDetailModel(t, det, fixedNow, detailSnapshot(fullPR()))
+	press(m, "j", "j", "enter")
+	d := &m.detail
+	// A message that is not a detail scroll keeps the state with no item.
+	m.Update(tea.WindowSizeMsg{Width: 160, Height: 79})
+	run(m, m.syncDetail())
+	if d.cur != -1 {
+		t.Fatalf("after a resize: cur %d, want -1", d.cur)
+	}
+	// The pane shows every header, so the first scroll key selects the
+	// first header on the screen.
+	press(m, "j")
+	if d.cur != 0 {
+		t.Fatalf("after j: cur %d, want 0", d.cur)
+	}
+}
+
+func TestDetailCursorFollowsScrollOutsideList(t *testing.T) {
+	// The PR is not in the list, as a finder result.
+	det := &fakeDetailer{prs: map[string]model.PR{"PR_full": longThreadPR()}}
+	m := newDetailModel(t, det, fixedNow, detailSnapshot())
+	m.Update(tea.WindowSizeMsg{Width: 160, Height: 12})
+	run(m, m.openPR(fullPR()))
+	m.focus = FocusDetail
+	openAll(m)
+	d := &m.detail
+	for i := 0; d.offset < d.items[1].line && i < 100; i++ {
+		press(m, "j")
+	}
+	if d.cur != 1 {
+		t.Fatalf("cur %d, want 1", d.cur)
+	}
+}
+
+func TestDetailEnterTogglesFold(t *testing.T) {
+	m := newDetailModel(t, recordedClient(t, "detail_full.json"), fixedNow, detailSnapshot(fullPR()))
+	press(m, "j", "j", "enter")
+	before := detailText(m)
+	// enter with no current item does nothing.
+	press(m, "enter")
+	if got := detailText(m); got != before || m.detail.cur != -1 {
+		t.Fatalf("enter with no item changed the view: cur %d", m.detail.cur)
+	}
+	press(m, "]", "enter")
+	if !strings.Contains(detailText(m), "Why three?") {
+		t.Fatal("enter did not open the thread")
+	}
+	press(m, "enter")
+	if strings.Contains(detailText(m), "Why three?") {
+		t.Fatal("second enter did not fold the thread")
 	}
 }

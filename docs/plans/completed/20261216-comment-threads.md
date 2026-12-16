@@ -120,11 +120,11 @@
 - Modify: `internal/gh/testdata/detail_full.json`
 - Modify: `internal/gh/detail_test.go`
 
-- [ ] add `isOutdated` and `originalLine` to the `reviewThreads` nodes, and the alias `hunk: comments(first: 1) { nodes { diffHunk } }`, in the query of `internal/gh/detail.go`
-- [ ] add the JSON fields and map them to new `model.Thread` fields `Outdated`, `OriginalLine`, and `Hunk` (from the first comment)
-- [ ] add an outdated thread with `line: null` and a thread with a `diffHunk` to `detail_full.json`
-- [ ] write tests for the mapping: outdated thread, `OriginalLine`, `Hunk`, and a thread with no comments
-- [ ] run `make test` - must pass before task 2
+- [x] add `isOutdated` and `originalLine` to the `reviewThreads` nodes, and the alias `hunk: comments(first: 1) { nodes { diffHunk } }`, in the query of `internal/gh/detail.go`
+- [x] add the JSON fields and map them to new `model.Thread` fields `Outdated`, `OriginalLine`, and `Hunk` (from the first comment)
+- [x] add an outdated thread with `line: null` and a thread with a `diffHunk` to `detail_full.json`
+- [x] write tests for the mapping: outdated thread, `OriginalLine`, `Hunk`, and a thread with no comments
+- [x] run `make test` - must pass before task 2
 
 ### Task 2: Fold every item to a summary line
 
@@ -132,14 +132,16 @@
 - Modify: `internal/tui/detail.go`
 - Modify: `internal/tui/detail_test.go`
 
-- [ ] change `defaultFold` to return true for every item
-- [ ] sort threads with unresolved threads first (stable)
-- [ ] render the thread summary line: location with the outdated form, state, count, last author, age, first body line; `reply` color when the thread waits for the user
-- [ ] render the conversation summary line with the first body line
-- [ ] show `Threads (N of T)` when `ThreadCount` is more than the loaded threads
-- [ ] update the existing detail tests for the new default fold
-- [ ] write tests: thread summary (open, resolved, outdated, file thread), the `reply` color rule, thread order, conversation summary, the `N of T` title
-- [ ] run `make test` - must pass before task 3
+- [x] change `defaultFold` to return true for every item
+- [x] sort threads with unresolved threads first (stable)
+- [x] render the thread summary line: location with the outdated form, state, count, last author, age, first body line; `reply` color when the thread waits for the user
+- [x] render the conversation summary line with the first body line
+- [x] show `Threads (N of T)` when `ThreadCount` is more than the loaded threads
+- [x] update the existing detail tests for the new default fold
+- [x] write tests: thread summary (open, resolved, outdated, file thread), the `reply` color rule, thread order, conversation summary, the `N of T` title
+- [x] run `make test` - must pass before task 3
+- [x] ➕ moved the `threadRef` change for outdated threads here from Task 7: the summary line uses it
+- [x] ➕ added `model.Thread.WaitsFor` and used it in `needsReply`, so the list and the detail pane share one rule
 
 ### Task 3: Show the hunk lines in an open thread
 
@@ -148,9 +150,9 @@
 - Modify: `internal/tui/styles.go` (only if no style for added and removed lines exists)
 - Modify: `internal/tui/detail_test.go`
 
-- [ ] render the last 4 hunk lines with the `+`, `-`, and muted styles before the comments; skip a `@@` line
-- [ ] write tests: a long hunk shows 4 lines, a short hunk shows all lines, no hunk shows no lines, a `@@` line is skipped
-- [ ] run `make test` - must pass before task 4
+- [x] render the last 4 hunk lines with the `+`, `-`, and muted styles before the comments; skip a `@@` line
+- [x] write tests: a long hunk shows 4 lines, a short hunk shows all lines, no hunk shows no lines, a `@@` line is skipped
+- [x] run `make test` - must pass before task 4
 
 ### Task 4: Cursor follows the scroll, enter toggles the fold
 
@@ -161,12 +163,13 @@
 - Modify: `internal/keymap/default.toml`
 - Modify: `internal/tui/detail_test.go`
 
-- [ ] in `handleDetailAction`, after a scroll key, apply the cursor rule (top item, then first visible header); set `dirty` and run `layout()` when `cur` changes
-- [ ] handle `keymap.ActSelect` in `handleDetailAction` as `toggleFold`; add `ActSelect` to `detailActions`; update its text and the `default.toml` comment
-- [ ] write tests that check the `›` marker in the view: `j` inside a long open thread keeps the cursor on it, scrolling past the thread moves the cursor, `k` back moves it back
-- [ ] write tests: `cur == -1` stays after a poll message and a list move; the first scroll key sets it; a PR from the finder that is not in the list also follows; `]` still sets the offset to the header
-- [ ] write tests: `enter` folds and opens the current item; `enter` with no item does nothing
-- [ ] run `make test` - must pass before task 5
+- [x] in `handleDetailAction`, after a scroll key, apply the cursor rule (top item, then first visible header); set `dirty` and run `layout()` when `cur` changes
+- [x] handle `keymap.ActSelect` in `handleDetailAction` as `toggleFold`; add `ActSelect` to `detailActions`; update its text and the `default.toml` comment
+- [x] write tests that check the `›` marker in the view: `j` inside a long open thread keeps the cursor on it, scrolling past the thread moves the cursor, `k` back moves it back
+- [x] write tests: `cur == -1` stays after a poll message and a list move; the first scroll key sets it; a PR from the finder that is not in the list also follows; `]` still sets the offset to the header
+- [x] write tests: `enter` folds and opens the current item; `enter` with no item does nothing
+- [x] run `make test` - must pass before task 5
+- [x] ➕ the `select` text is "Open the PR, or fold the item". A longer text made the help overlay switch to one column (`TestHelpOverlay`)
 
 ### Task 5: textarea in textDialog
 
@@ -175,13 +178,14 @@
 - Modify: `internal/tui/dialogs.go`
 - Modify: `internal/tui/dialogs_test.go`
 
-- [ ] add `charm.land/bubbles/v2` and replace the `[]rune` buffer with `textarea.Model`; keep `enter`, `ctrl+s`, `esc`, `sending`, `err`, `Unsent`, and `paste`
-- [ ] call `Focus()`, set `ShowLineNumbers = false` and an empty `Prompt`, keep the height at `textLines`, and set the width from `View(width)`
-- [ ] handle `ctrl+s` and `esc` before the key reaches the textarea
-- [ ] add a way to set the start text with the cursor at the end (for the quote reply)
-- [ ] update the existing dialog tests for the textarea
-- [ ] write tests: edit in the middle of the text, paste, the start text, send with `ctrl+s`, the empty-text error
-- [ ] run `make test` - must pass before task 6
+- [x] add `charm.land/bubbles/v2` and replace the `[]rune` buffer with `textarea.Model`; keep `enter`, `ctrl+s`, `esc`, `sending`, `err`, `Unsent`, and `paste`
+- [x] call `Focus()`, set `ShowLineNumbers = false` and an empty `Prompt`, keep the height at `textLines`, and set the width from `View(width)`
+- [x] handle `ctrl+s` and `esc` before the key reaches the textarea
+- [x] add a way to set the start text with the cursor at the end (for the quote reply)
+- [x] update the existing dialog tests for the textarea
+- [x] write tests: edit in the middle of the text, paste, the start text, send with `ctrl+s`, the empty-text error
+- [x] run `make test` - must pass before task 6
+- [x] ➕ `go get` raised `go-runewidth` to v0.0.31 and `uniseg` to a newer pseudo-version, and added `atotto/clipboard`: bubbles v2.2.2 needs them
 
 ### Task 6: ctrl+e opens the text in $EDITOR
 
@@ -191,14 +195,15 @@
 - Modify: `internal/tui/dialogs.go`
 - Modify: `internal/tui/app.go`
 
-- [ ] add `editorCmd` (from `$VISUAL`, `$EDITOR`, `vi`), the temp file, `tea.ExecProcess`, and `editorDoneMsg`
-- [ ] handle `ctrl+e` in `textDialog` before the textarea (no-op while sending) and `editorDoneMsg` in `Model.Update` (drop it if the dialog is not on the stack)
-- [ ] add the read-only `edited` mode: show the saved text, `ctrl+s` sends it, `ctrl+e` edits it again, other keys do nothing, `Unsent` checks it
-- [ ] show `[ctrl+e] editor` in the dialog help line
-- [ ] write tests with a fake `editorCmd`: the saved text with tabs is sent exactly, `ctrl+e` again starts from the saved text, a failed exit keeps the old text and shows the error, `ctrl+e` while sending does nothing, a result for a closed dialog is dropped
-- [ ] write tests that the temp file is deleted after success, after a failed exit, and when the editor does not start
-- [ ] write tests for the command choice: `$VISUAL` first, then `$EDITOR`, then `vi`, and a variable with arguments
-- [ ] run `make test` - must pass before task 7
+- [x] add `editorCmd` (from `$VISUAL`, `$EDITOR`, `vi`), the temp file, `tea.ExecProcess`, and `editorDoneMsg`
+- [x] handle `ctrl+e` in `textDialog` before the textarea (no-op while sending) and `editorDoneMsg` in `Model.Update` (drop it if the dialog is not on the stack)
+- [x] add the read-only `edited` mode: show the saved text, `ctrl+s` sends it, `ctrl+e` edits it again, other keys do nothing, `Unsent` checks it
+- [x] show `[ctrl+e] editor` in the dialog help line
+- [x] write tests with a fake `editorCmd`: the saved text with tabs is sent exactly, `ctrl+e` again starts from the saved text, a failed exit keeps the old text and shows the error, `ctrl+e` while sending does nothing, a result for a closed dialog is dropped
+- [x] write tests that the temp file is deleted after success, after a failed exit, and when the editor does not start
+- [x] write tests for the command choice: `$VISUAL` first, then `$EDITOR`, then `vi`, and a variable with arguments
+- [x] run `make test` - must pass before task 7
+- [x] ➕ `execProcess` is a package variable next to `editorCmd`, because `tea.ExecProcess` needs a running program in tests
 
 ### Task 7: Quote reply
 
@@ -212,25 +217,26 @@
 - Modify: `internal/tui/keys.go`
 - Modify: the action tests in `internal/tui/` (the file that tests `itemAction`)
 
-- [ ] add `ActQuoteReply` (`quote_reply`, "Quote reply") in `keymap.go`, and the binding `<leader>r` with its comment block in `default.toml`
-- [ ] add the `<leader>r` row to the README key table, and update the which-key golden file
-- [ ] make `threadRef` use `OriginalLine` for an outdated thread
-- [ ] add a `quote(author, body string) string` helper
-- [ ] `r` on a PR comment or a review body: open the PR comment dialog with the quote, title `Quote reply to <author>`
-- [ ] `<leader>r` on a thread: thread reply with the last comment quoted; on a conversation item, the same as `r`
-- [ ] write tests for `quote`: several lines, an empty line, `\r`, an empty author
-- [ ] write tests: `r` on a comment, `r` on a review, `<leader>r` on a thread, `r` on a thread stays a plain reply, plain `R` stays unbound, `threadRef` of an outdated thread
-- [ ] run `make test` - must pass before task 8
+- [x] add `ActQuoteReply` (`quote_reply`, "Quote reply") in `keymap.go`, and the binding `<leader>r` with its comment block in `default.toml`
+- [x] add the `<leader>r` row to the README key table, and update the which-key golden file
+- [x] make `threadRef` use `OriginalLine` for an outdated thread (done in Task 2)
+- [x] add a `quote(author, body string) string` helper
+- [x] `r` on a PR comment or a review body: open the PR comment dialog with the quote, title `Quote reply to <author>`
+- [x] `<leader>r` on a thread: thread reply with the last comment quoted; on a conversation item, the same as `r`
+- [x] write tests for `quote`: several lines, an empty line, `\r`, an empty author
+- [x] write tests: `r` on a comment, `r` on a review, `<leader>r` on a thread, `r` on a thread stays a plain reply, plain `R` stays unbound, `threadRef` of an outdated thread
+- [x] run `make test` - must pass before task 8
+- [x] ➕ `TestHints` in `whichkey_test.go` counts 8 leader hints now
 
 ### Task 8: Verify acceptance criteria
-- [ ] verify all requirements of the Overview
-- [ ] verify the edge cases: no threads, a thread with no hunk, an outdated thread, an empty body, an editor that fails
-- [ ] run `make test`, `go test -race ./...`, and `make lint`
+- [x] verify all requirements of the Overview
+- [x] verify the edge cases: no threads, a thread with no hunk, an outdated thread, an empty body, an editor that fails
+- [x] run `make test`, `go test -race ./...`, and `make lint`
 
 ### Task 9: [Final] Update documentation
-- [ ] README: the detail pane key table (`enter` toggles the fold, `za`), the `r` row text, `ctrl+e` and the read-only editor text in the dialogs, the folded summary line, tabs become spaces when typed or pasted in the dialog
-- [ ] update CLAUDE.md if a new pattern appears (for example the editor outside `execx.Runner`)
-- [ ] move this plan to `docs/plans/completed/`
+- [x] README: the detail pane key table (`enter` toggles the fold, `za`), the `r` row text, `ctrl+e` and the read-only editor text in the dialogs, the folded summary line, tabs become spaces when typed or pasted in the dialog
+- [x] update CLAUDE.md if a new pattern appears (for example the editor outside `execx.Runner`)
+- [x] move this plan to `docs/plans/completed/`
 
 ## Post-Completion
 

@@ -176,8 +176,8 @@ func (m *Model) handlePRAction(a keymap.Action) (cmd tea.Cmd, ok bool) {
 	}
 	switch a {
 	case keymap.ActApprove, keymap.ActMerge, keymap.ActUpdateBranch, keymap.ActRequestReview, keymap.ActAssign,
-		keymap.ActRerunFailed, keymap.ActRerunAll, keymap.ActComment, keymap.ActReply, keymap.ActReaction,
-		keymap.ActResolve, keymap.ActOpen, keymap.ActReview, keymap.ActClaude, keymap.ActCopyURL:
+		keymap.ActRerunFailed, keymap.ActRerunAll, keymap.ActComment, keymap.ActReply, keymap.ActQuoteReply,
+		keymap.ActReaction, keymap.ActResolve, keymap.ActOpen, keymap.ActReview, keymap.ActClaude, keymap.ActCopyURL:
 	default:
 		return nil, false
 	}
@@ -392,7 +392,8 @@ func (m *Model) currentItem() (detailItem, bool) {
 	return d.items[d.cur], true
 }
 
-// itemAction runs reply, reaction, or resolve on the current detail item.
+// itemAction runs reply, quote reply, reaction, or resolve on the current
+// detail item.
 func (m *Model) itemAction(pr model.PR, a keymap.Action) tea.Cmd {
 	it, ok := m.currentItem()
 	if !ok {
@@ -406,12 +407,18 @@ func (m *Model) itemAction(pr model.PR, a keymap.Action) tea.Cmd {
 		}
 	}
 	switch a {
-	case keymap.ActReply:
+	case keymap.ActReply, keymap.ActQuoteReply:
 		if thread == nil {
-			return m.status.SetMessage(fmt.Sprintf("%s replies to a review thread; use %s for a PR comment",
-				m.keyText(keymap.ActReply), m.keyText(keymap.ActComment)))
+			// A PR comment or a review has no thread: start a PR comment
+			// that quotes it.
+			author, body := conversationEntry(pr, it.key)
+			return m.quoteComment(pr, author, body)
 		}
-		return m.reply(pr, *thread)
+		start := ""
+		if last := thread.LastComment(); a == keymap.ActQuoteReply && last != nil {
+			start = quote(last.Author.Login, last.Body)
+		}
+		return m.reply(pr, *thread, start)
 	case keymap.ActResolve:
 		if thread == nil {
 			return m.status.SetMessage(m.keyText(keymap.ActResolve) + " resolves a review thread; select a thread")
@@ -433,17 +440,65 @@ func (m *Model) itemAction(pr model.PR, a keymap.Action) tea.Cmd {
 	}
 }
 
-// threadRef returns "path:line" of a thread, or the path of a file thread.
+// threadRef returns "path:line" of a thread, "path:originalLine" of an
+// outdated thread, or the path of a file thread.
 func threadRef(t model.Thread) string {
-	if t.Line > 0 {
+	switch {
+	case t.Outdated && t.OriginalLine > 0:
+		return t.Path + ":" + strconv.Itoa(t.OriginalLine)
+	case t.Line > 0:
 		return t.Path + ":" + strconv.Itoa(t.Line)
 	}
 	return t.Path
 }
 
-func (m *Model) reply(pr model.PR, t model.Thread) tea.Cmd {
+// conversationEntry returns the author and the body of the PR comment or
+// the review with the id.
+func conversationEntry(pr model.PR, id string) (author, body string) {
+	for _, c := range pr.Comments {
+		if c.ID == id {
+			return c.Author.Login, c.Body
+		}
+	}
+	for _, r := range pr.Reviews {
+		if r.ID == id {
+			return r.Author.Login, r.Body
+		}
+	}
+	return "", ""
+}
+
+// quote returns the start text of a quote reply: a mention of the author,
+// and each body line after "> ".
+func quote(author, body string) string {
+	lines := strings.Split(strings.TrimSpace(strings.ReplaceAll(body, "\r", "")), "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimRight("> "+l, " ")
+	}
+	return "@" + authorName(author) + "\n\n" + strings.Join(lines, "\n") + "\n\n"
+}
+
+// quoteComment opens the PR comment dialog with a quote of a PR comment or
+// a review.
+func (m *Model) quoteComment(pr model.PR, author, body string) tea.Cmd {
+	gh, ref := m.github, prRef(pr)
+	d := &textDialog{title: "Quote reply to " + authorName(author)}
+	d.setText(quote(author, body))
+	d.submit = func(d *textDialog, body string) tea.Cmd {
+		return m.action(d, pr.ID, "comment on "+ref, true, func(ctx context.Context) (string, error) {
+			return "", gh.AddComment(ctx, pr.ID, body)
+		})
+	}
+	return PushDialog(d)
+}
+
+// reply opens the thread reply dialog. start is the start text, or "".
+func (m *Model) reply(pr model.PR, t model.Thread, start string) tea.Cmd {
 	gh, ref := m.github, threadRef(t)
 	d := &textDialog{title: "Reply to " + ref}
+	if start != "" {
+		d.setText(start)
+	}
 	d.submit = func(d *textDialog, body string) tea.Cmd {
 		return m.action(d, pr.ID, "reply to "+ref, true, func(ctx context.Context) (string, error) {
 			return "", gh.ReplyToThread(ctx, t.ID, body)
