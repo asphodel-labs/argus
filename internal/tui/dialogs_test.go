@@ -757,9 +757,14 @@ func TestRerunError(t *testing.T) {
 
 func TestItemActionsNeedCurrentItem(t *testing.T) {
 	env := newActionModel(t, actionPR())
+	// h shows the CI tab: it has no items.
+	env.press("h")
+	if env.m.detail.tab != tabCI {
+		t.Fatalf("tab %v after h, want CI", env.m.detail.tab)
+	}
 	for _, k := range []string{"r", "x", "+"} {
 		env.press(k)
-		if msg := env.m.Status().Message(); !strings.HasPrefix(msg, "select a thread or a comment") {
+		if msg := env.m.Status().Message(); msg != "open the Discussions tab with l or h" {
 			t.Fatalf("%s: message %q", k, msg)
 		}
 	}
@@ -767,7 +772,7 @@ func TestItemActionsNeedCurrentItem(t *testing.T) {
 
 func TestReplyResolveReactOnThreads(t *testing.T) {
 	env := newActionModel(t, actionPR())
-	env.press("l", "]", "r")
+	env.press("l", "j", "r")
 	if !strings.Contains(env.dialogText(), "Reply to a.go:3") {
 		t.Fatalf("reply dialog:\n%s", env.dialogText())
 	}
@@ -775,7 +780,7 @@ func TestReplyResolveReactOnThreads(t *testing.T) {
 	env.send(ctrlS)
 	env.press("x")
 	env.press("+", "j", "enter")
-	env.press("]", "x")
+	env.press("j", "x")
 	env.press("+", "1")
 	wantCalls(t, env.gh.Calls(),
 		"ReplyToThread T1 ok",
@@ -791,7 +796,7 @@ func TestReplyResolveReactOnThreads(t *testing.T) {
 
 func TestReactOnCommentAndReview(t *testing.T) {
 	env := newActionModel(t, actionPR())
-	env.press("l", "]", "]", "]")
+	env.press("l", "j", "j", "j")
 	env.press("x")
 	if msg := env.m.Status().Message(); !strings.HasPrefix(msg, "x resolves a review thread") {
 		t.Fatalf("message %q", msg)
@@ -801,7 +806,7 @@ func TestReactOnCommentAndReview(t *testing.T) {
 		t.Fatalf("picker:\n%s", env.dialogText())
 	}
 	env.press("8")
-	env.press("]", "+")
+	env.press("j", "+")
 	if !strings.Contains(env.dialogText(), "React to the review") {
 		t.Fatalf("picker:\n%s", env.dialogText())
 	}
@@ -812,7 +817,7 @@ func TestReactOnCommentAndReview(t *testing.T) {
 func TestReactionErrorKeepsPicker(t *testing.T) {
 	env := newActionModel(t, actionPR())
 	env.gh.setErr("AddReaction", errors.New("nope"))
-	env.press("l", "]", "+", "2")
+	env.press("l", "j", "+", "2")
 	if env.m.Dialogs() != 1 || !strings.Contains(env.dialogText(), "Error: nope") {
 		t.Fatalf("picker after error:\n%s", env.dialogText())
 	}
@@ -1018,11 +1023,11 @@ func TestQuoteReply(t *testing.T) {
 		text  string
 		call  string
 	}{
-		{"r on a PR comment", []string{"]", "]", "]", "r"}, "Quote reply to carol", "@carol\n\n> PR comment\n\n", "AddComment PR_1 @carol\n\n> PR comment\n\nok"},
-		{"r on a review", []string{"]", "]", "]", "]", "r"}, "Quote reply to dave", "@dave\n\n> review body\n\n", "AddComment PR_1 @dave\n\n> review body\n\nok"},
-		{"leader r on a PR comment", []string{"]", "]", "]", "space", "r"}, "Quote reply to carol", "@carol\n\n> PR comment\n\n", "AddComment PR_1 @carol\n\n> PR comment\n\nok"},
-		{"leader r on a thread", []string{"]", "space", "r"}, "Reply to a.go:3", "@bob\n\n> second\n\n", "ReplyToThread T1 @bob\n\n> second\n\nok"},
-		{"r on a thread", []string{"]", "r"}, "Reply to a.go:3", "", "ReplyToThread T1 ok"},
+		{"r on a PR comment", []string{"j", "j", "j", "r"}, "Quote reply to carol", "@carol\n\n> PR comment\n\n", "AddComment PR_1 @carol\n\n> PR comment\n\nok"},
+		{"r on a review", []string{"j", "j", "j", "j", "r"}, "Quote reply to dave", "@dave\n\n> review body\n\n", "AddComment PR_1 @dave\n\n> review body\n\nok"},
+		{"leader r on a PR comment", []string{"j", "j", "j", "space", "r"}, "Quote reply to carol", "@carol\n\n> PR comment\n\n", "AddComment PR_1 @carol\n\n> PR comment\n\nok"},
+		{"leader r on a thread", []string{"j", "space", "r"}, "Reply to a.go:3", "@bob\n\n> second\n\n", "ReplyToThread T1 @bob\n\n> second\n\nok"},
+		{"r on a thread", []string{"j", "r"}, "Reply to a.go:3", "", "ReplyToThread T1 ok"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env := newActionModel(t, actionPR())

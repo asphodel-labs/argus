@@ -122,7 +122,7 @@ func TestFuzzyScoreOrder(t *testing.T) {
 func TestFinderJumpIntoFoldedGroup(t *testing.T) {
 	m := newListModel(t)
 	// Fold the me/tool group, then the My PRs section.
-	sendKeys(m, "]", "j", "j", "j", "z", "a", "[", "z", "a")
+	sendKeys(m, "}", "j", "j", "j", "z", "a", "{", "z", "a")
 	if slices.Contains(prIDs(m), "s:my PRs/M1") {
 		t.Fatal("setup: M1 is visible")
 	}

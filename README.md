@@ -170,8 +170,13 @@ Global keys:
 | `q` | `quit` | Quit. argus asks first if a dialog has text that you did not send. |
 | `<Tab>` | `focus_next` | Move the focus to the other pane. |
 | `<S-Tab>` | `focus_prev` | Move the focus to the other pane. |
-| `h`, `<Left>` | `focus_left` | Focus the list pane. |
-| `l`, `<Right>` | `focus_right` | Focus the detail pane. |
+| `l`, `<Right>` | `next_tab` | Show the next detail tab. After the last tab comes the first tab. |
+| `h`, `<Left>` | `prev_tab` | Show the previous detail tab. Before the first tab comes the last tab. |
+| `]` | `next_pr` | Move the list cursor to the next PR and load it at once. |
+| `[` | `prev_pr` | Move the list cursor to the previous PR and load it at once. |
+
+`focus_left` and `focus_right` focus the list pane and the detail pane. They have no default key.
+`next_pr` and `prev_pr` skip the section, group, and `load more` rows. They do not wrap. The tab and the focus stay.
 
 These keys are fixed. The keymap cannot change them:
 
@@ -192,8 +197,8 @@ List pane:
 | `<C-u>` | `half_page_up` | Move a half page up. |
 | `<PageDown>` | `page_down` | Move a page down. |
 | `<PageUp>` | `page_up` | Move a page up. |
-| `]` | `next_section` | Move to the next section. |
-| `[` | `prev_section` | Move to the previous section. |
+| `}` | `next_section` | Move to the next section. |
+| `{` | `prev_section` | Move to the previous section. |
 | `<Enter>` | `select` | Load the PR detail if it is not loaded, and move the focus to the detail pane. |
 | `<leader>l` | `load` | Load the PR detail if it is not loaded. The focus stays in the list. |
 | `za` | `toggle_fold` | Fold the repo group or the section. |
@@ -241,18 +246,27 @@ The action keys work on a PR that you open this way. `M` on a closed or merged P
 
 Detail pane:
 
+The detail pane has three tabs. The tab bar on the first line shows `Overview  Discussions (N)  CI (N)`.
+
+- Overview: the title, the status, the update time, the labels, the reviews, the merge state, the stack, and the description.
+- Discussions: the review threads and the conversation. N is the number of threads, PR comments, and reviews with a body.
+- CI: the checks. N is the number of checks.
+
+The tab stays when you open another PR. A tab switch shows the top of the tab.
+A tab switch also moves the focus: Discussions focuses the detail pane, and Overview and CI focus the list pane.
+
 | Key | Action | Description |
 |---|---|---|
-| `j`, `<Down>` | `down` | Scroll down. |
-| `k`, `<Up>` | `up` | Scroll up. |
+| `j`, `<Down>` | `down` | On Discussions: move to the next thread, comment, or review. On the other tabs: move the list cursor down. |
+| `k`, `<Up>` | `up` | On Discussions: move to the previous thread, comment, or review. On the other tabs: move the list cursor up. |
 | `gg`, `<Home>` | `top` | Scroll to the top. |
 | `G`, `<End>` | `bottom` | Scroll to the bottom. |
 | `<C-d>` | `half_page_down` | Scroll a half page down. |
 | `<C-u>` | `half_page_up` | Scroll a half page up. |
 | `<PageDown>` | `page_down` | Scroll a page down. |
 | `<PageUp>` | `page_up` | Scroll a page up. |
-| `]` | `next_section` | Move to the next thread, comment, or review. |
-| `[` | `prev_section` | Move to the previous thread, comment, or review. |
+| `}` | `next_section` | Move the list cursor to the next section. |
+| `{` | `prev_section` | Move the list cursor to the previous section. |
 | `za` | `toggle_fold` | Fold or open the current thread, comment, or review. |
 | `<Enter>` | `select` | Fold or open the current thread, comment, or review. |
 | `<leader>l` | `load` | Load the detail of the shown PR if it is not loaded. |
@@ -300,8 +314,9 @@ The detail pane folds each thread, PR comment, and review to one line:
 - Unresolved threads come first, then resolved threads.
 - An open thread shows the last 4 lines of its diff hunk, then its comments.
 - `Threads (100 of 134)` means that argus loaded only the first 100 threads.
-- `›` marks the current item. `]` and `[` move it. When a scroll moves the current item off the screen, the item at the top of the screen becomes current.
+- `›` marks the current item. `j` and `k` move it. When a scroll moves the current item off the screen, the item at the top of the screen becomes current.
 
+`c`, `r`, and a quote reply show the Discussions tab. With no current item, `r`, `+`, and `x` show "open the Discussions tab with l or h".
 A reply opens a text box under the last comment of the thread, so the thread stays on the screen. A PR comment (`c`) and a quote reply of a PR comment or a review open the box at the end of the Conversation list. The pane scrolls so the box stays on the screen. If the detail of the PR is not loaded, the box opens as a dialog.
 While the box is open and the detail pane has the focus, all keys go to the box. `esc` closes it. An open box with text stays open: `r` or `c` on another item shows "send or close the open reply first".
 

@@ -160,7 +160,7 @@ func TestFocusSwitch(t *testing.T) {
 	}
 	// The help overlay names the focused pane.
 	tm.Send(key("?"))
-	waitForText(t, tm, "Detail pane", "Next section or thread")
+	waitForText(t, tm, "Detail pane", "Next detail tab")
 	tm.Send(key("q"))
 	if got := finalModel(t, tm).Focus(); got != FocusDetail {
 		t.Fatalf("focus = %v, want detail", got)
@@ -169,25 +169,32 @@ func TestFocusSwitch(t *testing.T) {
 
 func TestFocusKeys(t *testing.T) {
 	m := mustNew(t, Options{Styles: testStyles(t)})
+	// A tab switch sets the focus: Discussions focuses the detail pane,
+	// Overview and CI focus the list pane. The tabs wrap around.
 	steps := []struct {
 		key  string
 		want Focus
+		tab  detailTab
 	}{
-		{"tab", FocusDetail},
-		{"tab", FocusList},
-		{"l", FocusDetail},
-		{"l", FocusDetail},
-		{"h", FocusList},
-		{"h", FocusList},
-		{"right", FocusDetail},
-		{"right", FocusDetail},
-		{"left", FocusList},
-		{"left", FocusList},
+		{"tab", FocusDetail, tabOverview},
+		{"tab", FocusList, tabOverview},
+		{"l", FocusDetail, tabDiscussions},
+		{"l", FocusList, tabCI},
+		{"l", FocusList, tabOverview},
+		{"h", FocusList, tabCI},
+		{"h", FocusDetail, tabDiscussions},
+		{"h", FocusList, tabOverview},
+		{"tab", FocusDetail, tabOverview},
+		{"right", FocusDetail, tabDiscussions},
+		{"right", FocusList, tabCI},
+		{"left", FocusDetail, tabDiscussions},
+		{"left", FocusList, tabOverview},
+		{"left", FocusList, tabCI},
 	}
 	for i, s := range steps {
 		m.Update(key(s.key))
-		if m.Focus() != s.want {
-			t.Fatalf("step %d (%s): focus = %v, want %v", i, s.key, m.Focus(), s.want)
+		if m.Focus() != s.want || m.detail.tab != s.tab {
+			t.Fatalf("step %d (%s): focus %v tab %v, want %v %v", i, s.key, m.Focus(), m.detail.tab, s.want, s.tab)
 		}
 	}
 }

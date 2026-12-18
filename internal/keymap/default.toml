@@ -19,22 +19,30 @@
 # action works on the pane that has the focus.
 #
 # The motions:
-#   down, up                Move the list cursor, or scroll the detail.
+#   down, up                Move the list cursor. In the detail on the
+#                           Discussions tab: move the current thread,
+#                           comment, or review.
 #   top, bottom             Go to the first or the last row or line.
 #   half_page_down,         Move a half page down or up.
 #   half_page_up
 #   page_down, page_up      Move a page down or up.
-#   next_section,           In the list: go to the next or the previous
-#   prev_section            section. In the detail: go to the next or the
-#                           previous thread, comment, or review.
+#   next_section,           Move the list cursor to the next or the
+#   prev_section            previous section. They work in both panes.
 #   toggle_fold             In the list: fold the repo group or the
 #                           section. In the detail: fold the current
 #                           thread, comment, or review.
 #
 # The pane actions:
 #   focus_next, focus_prev  Give the focus to the other pane.
-#   focus_left              Give the focus to the list pane.
-#   focus_right             Give the focus to the detail pane.
+#   focus_left              Give the focus to the list pane. No default key.
+#   focus_right             Give the focus to the detail pane. No default
+#                           key.
+#   next_tab, prev_tab      Show the next or the previous detail tab, with
+#                           wrap around. Discussions gives the focus to the
+#                           detail pane. Overview and CI give it to the
+#                           list pane.
+#   next_pr, prev_pr        Move the list cursor to the next or the
+#                           previous PR and load it at once. No wrap.
 #   select                  In the list: load the PR detail and give the
 #                           focus to the detail pane. In the detail: fold
 #                           or open the current thread, comment, or review.
@@ -107,12 +115,14 @@ leader = "<Space>"
 "<PageUp>" = "page_up"
 "<Tab>" = "focus_next"
 "<S-Tab>" = "focus_prev"
-"h" = "focus_left"
-"<Left>" = "focus_left"
-"l" = "focus_right"
-"<Right>" = "focus_right"
-"]" = "next_section"
-"[" = "prev_section"
+"h" = "prev_tab"
+"<Left>" = "prev_tab"
+"l" = "next_tab"
+"<Right>" = "next_tab"
+"]" = "next_pr"
+"[" = "prev_pr"
+"}" = "next_section"
+"{" = "prev_section"
 "za" = "toggle_fold"
 "<Enter>" = "select"
 "/" = "find"

@@ -464,6 +464,16 @@ func (m *Model) runAction(a keymap.Action) tea.Cmd {
 		return m.findStep(1)
 	case keymap.ActFindPrev:
 		return m.findStep(-1)
+	case keymap.ActNextTab:
+		m.stepTab(1)
+		return nil
+	case keymap.ActPrevTab:
+		m.stepTab(-1)
+		return nil
+	case keymap.ActNextPR:
+		return m.stepPR(1)
+	case keymap.ActPrevPR:
+		return m.stepPR(-1)
 	}
 	if cmd, ok := m.handlePRAction(a); ok {
 		return cmd
