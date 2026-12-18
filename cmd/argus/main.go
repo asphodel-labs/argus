@@ -91,6 +91,7 @@ func run() error {
 		Orgs:            cfg.Orgs,
 		RefreshInterval: cfg.RefreshInterval,
 		MinRefreshGap:   cfg.MinRefreshGap,
+		PRPollInterval:  cfg.PRPollInterval,
 	})
 	worktrees := newWorktrees(cfg)
 	reviewer := &review.Revdiff{

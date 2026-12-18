@@ -29,14 +29,9 @@ const (
 // reads for the "needs reply" status.
 const threadsPerPR = 50
 
-var searchQuery = `query Search($q: String!, $first: Int!, $after: String) {
-  rateLimit { cost remaining resetAt }
-  search(query: $q, type: ISSUE, first: $first, after: $after) {
-    issueCount
-    pageInfo { endCursor hasNextPage }
-    nodes {
-      ... on PullRequest {
-        id
+// prSummaryFields is the field list of a PR summary. The search query and
+// the single-PR query read it, and prSummaryJSON decodes it.
+var prSummaryFields = `id
         number
         title
         url
@@ -66,8 +61,26 @@ var searchQuery = `query Search($q: String!, $first: Int!, $after: String) {
             isResolved
             comments(last: 1) { nodes { id author { __typename login } createdAt } }
           }
-        }
+        }`
+
+var searchQuery = `query Search($q: String!, $first: Int!, $after: String) {
+  rateLimit { cost remaining resetAt }
+  search(query: $q, type: ISSUE, first: $first, after: $after) {
+    issueCount
+    pageInfo { endCursor hasNextPage }
+    nodes {
+      ... on PullRequest {
+        ` + prSummaryFields + `
       }
+    }
+  }
+}`
+
+var prSummaryQuery = `query PRSummary($owner: String!, $repo: String!, $number: Int!) {
+  rateLimit { cost remaining resetAt }
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+        ` + prSummaryFields + `
     }
   }
 }`
@@ -321,6 +334,33 @@ func (c *Client) Search(ctx context.Context, q string, first int, after string) 
 		res.PRs = append(res.PRs, n.pr())
 	}
 	return res, nil
+}
+
+type prSummaryResponse struct {
+	RateLimit  rateLimitJSON `json:"rateLimit"`
+	Repository *struct {
+		PullRequest *prSummaryJSON `json:"pullRequest"`
+	} `json:"repository"`
+}
+
+// PRSummary reads one PR with the fields of a search result. A PR or a
+// repository that GitHub cannot find gives ErrNotFound.
+func (c *Client) PRSummary(ctx context.Context, repo model.Repo, number int) (model.PR, RateLimit, error) {
+	name := fmt.Sprintf("PR summary %s#%d", repo.FullName(), number)
+	vars := map[string]any{"owner": repo.Owner, "repo": repo.Name, "number": number}
+	var resp prSummaryResponse
+	if err := c.query(ctx, name, prSummaryQuery, vars, &resp); err != nil {
+		var gqlErr *api.GraphQLError
+		if errors.As(err, &gqlErr) && allNotFound(gqlErr) {
+			return model.PR{}, RateLimit{}, fmt.Errorf("%s: %w", name, ErrNotFound)
+		}
+		return model.PR{}, RateLimit{}, err
+	}
+	rl := resp.RateLimit.rateLimit()
+	if resp.Repository == nil || resp.Repository.PullRequest == nil {
+		return model.PR{}, rl, fmt.Errorf("%s: %w", name, ErrNotFound)
+	}
+	return resp.Repository.PullRequest.pr(), rl, nil
 }
 
 // SearchPRs returns the PRs of the first page of the search query q, with

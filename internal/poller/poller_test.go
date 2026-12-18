@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -69,6 +71,12 @@ type searchCall struct {
 	after string
 }
 
+// etagCall is one conditional GET: the kind (pull, checks, status), the
+// key (repo#number or the head SHA), and the sent ETag.
+type etagCall struct {
+	kind, key, etag string
+}
+
 type fakeGH struct {
 	mu          sync.Mutex
 	totals      map[string]int // PR count for each paged query
@@ -80,6 +88,16 @@ type fakeGH struct {
 	reviewCalls int
 	notifCalls  []string // If-Modified-Since of each call
 	searches    []searchCall
+
+	reviewPRs []model.PR // PRs of NeedsMyReview; nil gives the PR review-1
+	minePRs   []model.PR // PRs of the my PRs search; nil gives a PR with the query as ID
+	// etagFn answers a conditional GET. Nil gives a 200 with ETag "e1" for
+	// an empty ETag, and a 304 for any other ETag.
+	etagFn       func(c etagCall) (bool, string, error)
+	etagCalls    []etagCall
+	summaries    map[int]model.PR // PRSummary result by PR number
+	summaryErr   error
+	summaryCalls []int
 }
 
 func newFakeGH() *fakeGH {
@@ -103,12 +121,18 @@ func (f *fakeGH) NeedsMyReview(context.Context) (gh.SearchResult, error) {
 	if f.reviewErr != nil {
 		return gh.SearchResult{}, f.reviewErr
 	}
+	if f.reviewPRs != nil {
+		return gh.SearchResult{PRs: slices.Clone(f.reviewPRs), IssueCount: len(f.reviewPRs), RateLimit: f.rl}, nil
+	}
 	return gh.SearchResult{PRs: []model.PR{{ID: "review-1"}}, IssueCount: 1, RateLimit: f.rl}, nil
 }
 
 func (f *fakeGH) SearchAll(_ context.Context, q string) (gh.SearchResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.minePRs != nil {
+		return gh.SearchResult{PRs: slices.Clone(f.minePRs), IssueCount: len(f.minePRs), RateLimit: f.rl}, nil
+	}
 	return gh.SearchResult{PRs: []model.PR{{ID: q}}, IssueCount: 1, RateLimit: f.rl}, nil
 }
 
@@ -140,6 +164,57 @@ func (f *fakeGH) Notifications(_ context.Context, ifModifiedSince string) (gh.No
 	defer f.mu.Unlock()
 	f.notifCalls = append(f.notifCalls, ifModifiedSince)
 	return f.notif, f.notifErr
+}
+
+func (f *fakeGH) etag(c etagCall) (bool, string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.etagCalls = append(f.etagCalls, c)
+	if f.etagFn != nil {
+		return f.etagFn(c)
+	}
+	if c.etag == "" {
+		return true, "e1", nil
+	}
+	return false, c.etag, nil
+}
+
+func (f *fakeGH) PullETag(_ context.Context, repo model.Repo, number int, etag string) (bool, string, error) {
+	return f.etag(etagCall{"pull", fmt.Sprintf("%s#%d", repo.FullName(), number), etag})
+}
+
+func (f *fakeGH) CheckRunsETag(_ context.Context, _ model.Repo, sha, etag string) (bool, string, error) {
+	return f.etag(etagCall{"checks", sha, etag})
+}
+
+func (f *fakeGH) StatusETag(_ context.Context, _ model.Repo, sha, etag string) (bool, string, error) {
+	return f.etag(etagCall{"status", sha, etag})
+}
+
+func (f *fakeGH) PRSummary(_ context.Context, _ model.Repo, number int) (model.PR, gh.RateLimit, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.summaryCalls = append(f.summaryCalls, number)
+	if f.summaryErr != nil {
+		return model.PR{}, gh.RateLimit{}, f.summaryErr
+	}
+	return f.summaries[number], f.rl, nil
+}
+
+func (f *fakeGH) takeETagCalls() []etagCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.etagCalls
+	f.etagCalls = nil
+	return c
+}
+
+func (f *fakeGH) takeSummaryCalls() []int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.summaryCalls
+	f.summaryCalls = nil
+	return c
 }
 
 func (f *fakeGH) counts() (reviews, notifs int) {
@@ -177,6 +252,10 @@ func start(t *testing.T, g *fakeGH, opts Options) *harness {
 	}
 	if opts.MinRefreshGap == 0 {
 		opts.MinRefreshGap = 5 * time.Minute
+	}
+	if opts.PRPollInterval == 0 {
+		// The tests of the full refresh do not see a PR poll tick.
+		opts.PRPollInterval = 24 * time.Hour
 	}
 	p := New(g, opts)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -657,5 +736,475 @@ func TestStartRefreshNoOrgs(t *testing.T) {
 	wantSearches := []searchCall{{"is:pr is:open user:me sort:updated-desc", ""}}
 	if got := g.takeSearches(); fmt.Sprint(got) != fmt.Sprint(wantSearches) {
 		t.Errorf("searches = %v, want %v", got, wantSearches)
+	}
+}
+
+var acmeAPI = model.Repo{Owner: "acme", Name: "api"}
+
+// openPR returns an open PR of acme/api.
+func openPR(id string, number int, rollup model.CheckState) model.PR {
+	return model.PR{ID: id, Repo: acmeAPI, Number: number, State: "OPEN", Rollup: rollup, HeadSHA: "sha-" + id}
+}
+
+// prOpts are the options of the PR poll tests: a PR poll every 15s, and
+// no notification check or full refresh in the first minutes.
+func prOpts() Options {
+	return Options{PRPollInterval: 15 * time.Second, RefreshInterval: time.Hour, MinRefreshGap: 30 * time.Minute}
+}
+
+// tick advances the clock to the next PR poll tick at 15s.
+func (h *harness) tick() {
+	h.t.Helper()
+	if !h.step(15 * time.Second) {
+		h.t.Fatal("PR poll timer did not fire")
+	}
+}
+
+func section(t *testing.T, snap *Snapshot, kind ScopeKind) Section {
+	t.Helper()
+	for _, sec := range snap.Sections {
+		if sec.Scope.Kind == kind {
+			return sec
+		}
+	}
+	t.Fatalf("no section %v", kind)
+	return Section{}
+}
+
+func TestPRPollFirstTickStoresAnd304SendsNothing(t *testing.T) {
+	g := newFakeGH()
+	g.notif = notModified(time.Hour)
+	g.reviewPRs = []model.PR{openPR("pr-1", 1, model.CheckSuccess)}
+	g.minePRs = []model.PR{openPR("pr-2", 2, model.CheckSuccess)}
+	h := start(t, g, prOpts())
+	h.snapshot()
+
+	// The first tick only stores the ETag of each PR.
+	h.tick()
+	h.noUpdates()
+	want := []etagCall{{"pull", "acme/api#1", ""}, {"pull", "acme/api#2", ""}}
+	if got := g.takeETagCalls(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("first tick calls = %v, want %v", got, want)
+	}
+
+	// The second tick sends the stored ETags and gets 304 answers.
+	h.tick()
+	h.noUpdates()
+	want = []etagCall{{"pull", "acme/api#1", "e1"}, {"pull", "acme/api#2", "e1"}}
+	if got := g.takeETagCalls(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("second tick calls = %v, want %v", got, want)
+	}
+	if got := g.takeSummaryCalls(); len(got) != 0 {
+		t.Errorf("PRSummary calls = %v, want none", got)
+	}
+	h.wantRefreshes(1)
+}
+
+// pullChanged gives a 200 with ETag e2 for the pull call of number n with
+// ETag e1, and the default answer for the other calls.
+func pullChanged(n int) func(c etagCall) (bool, string, error) {
+	return func(c etagCall) (bool, string, error) {
+		if c.kind == "pull" && c.key == fmt.Sprintf("acme/api#%d", n) && c.etag == "e1" {
+			return true, "e2", nil
+		}
+		if c.etag == "" {
+			return true, "e1", nil
+		}
+		return false, c.etag, nil
+	}
+}
+
+func TestPRPoll200RefreshesThePR(t *testing.T) {
+	g := newFakeGH()
+	g.notif = notModified(time.Hour)
+	shared := openPR("pr-1", 1, model.CheckSuccess)
+	g.reviewPRs = []model.PR{shared, openPR("pr-3", 3, model.CheckSuccess)}
+	g.minePRs = []model.PR{shared}
+	h := start(t, g, prOpts())
+	h.snapshot()
+	h.tick()
+
+	fresh := shared
+	fresh.Title = "new title"
+	g.set(func(f *fakeGH) {
+		f.etagFn = pullChanged(1)
+		f.summaries = map[int]model.PR{1: fresh}
+	})
+	h.tick()
+	snap := h.snapshot()
+	if got := g.takeSummaryCalls(); fmt.Sprint(got) != "[1]" {
+		t.Errorf("PRSummary calls = %v, want [1]", got)
+	}
+	if fmt.Sprint(snap.Changed) != "[pr-1]" {
+		t.Errorf("Changed = %v, want [pr-1]", snap.Changed)
+	}
+	if !snap.RefreshedAt.Equal(t0) {
+		t.Errorf("RefreshedAt = %s, want %s: a single-PR refresh keeps it", snap.RefreshedAt, t0)
+	}
+	for _, kind := range []ScopeKind{ScopeNeedsReview, ScopeMine} {
+		if got := section(t, snap, kind).PRs[0].Title; got != "new title" {
+			t.Errorf("section %v title = %q, want the new title", kind, got)
+		}
+	}
+	if got := section(t, snap, ScopeNeedsReview).PRs[1].ID; got != "pr-3" {
+		t.Errorf("second PR = %q, want pr-3", got)
+	}
+	h.wantRefreshes(1)
+
+	// The stored ETag is now e2: the next tick gets a 304.
+	g.takeETagCalls()
+	h.tick()
+	h.noUpdates()
+	if got := g.takeETagCalls(); got[0] != (etagCall{"pull", "acme/api#1", "e2"}) {
+		t.Errorf("calls = %v, want ETag e2 for PR 1", got)
+	}
+
+	// A full refresh sends no Changed.
+	h.do(h.p.RefreshNow)
+	if snap := h.snapshot(); snap.Changed != nil {
+		t.Errorf("full refresh Changed = %v, want none", snap.Changed)
+	}
+}
+
+func TestPRPollMergedPRLeavesSections(t *testing.T) {
+	g := newFakeGH()
+	g.notif = notModified(time.Hour)
+	shared := openPR("pr-1", 1, model.CheckSuccess)
+	g.reviewPRs = []model.PR{shared, openPR("pr-3", 3, model.CheckSuccess)}
+	g.minePRs = []model.PR{shared}
+	h := start(t, g, prOpts())
+	h.snapshot()
+	h.tick()
+
+	merged := shared
+	merged.State = "MERGED"
+	g.set(func(f *fakeGH) {
+		f.etagFn = pullChanged(1)
+		f.summaries = map[int]model.PR{1: merged}
+	})
+	h.tick()
+	snap := h.snapshot()
+	if fmt.Sprint(snap.Changed) != "[pr-1]" {
+		t.Errorf("Changed = %v, want [pr-1]", snap.Changed)
+	}
+	review, mine := section(t, snap, ScopeNeedsReview), section(t, snap, ScopeMine)
+	if len(review.PRs) != 1 || review.PRs[0].ID != "pr-3" || review.Total != 1 {
+		t.Errorf("needs review = %+v, want only pr-3 with Total 1", review)
+	}
+	if len(mine.PRs) != 0 || mine.Total != 0 {
+		t.Errorf("my PRs = %+v, want empty with Total 0", mine)
+	}
+
+	// The PR left the sections: the next tick does not poll it.
+	g.takeETagCalls()
+	h.tick()
+	want := []etagCall{{"pull", "acme/api#3", "e1"}}
+	if got := g.takeETagCalls(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("calls = %v, want %v", got, want)
+	}
+}
+
+func TestPRPollCIOnlyWhilePending(t *testing.T) {
+	g := newFakeGH()
+	g.notif = notModified(time.Hour)
+	g.reviewPRs = []model.PR{
+		openPR("pending", 1, model.CheckPending),
+		openPR("ok", 2, model.CheckSuccess),
+		openPR("failed", 3, model.CheckFailure),
+		openPR("none", 4, model.CheckNone),
+	}
+	g.minePRs = []model.PR{openPR("expected", 5, model.CheckExpected)}
+	h := start(t, g, prOpts())
+	h.snapshot()
+
+	h.tick()
+	h.noUpdates()
+	want := []etagCall{
+		{"pull", "acme/api#1", ""}, {"checks", "sha-pending", ""}, {"status", "sha-pending", ""},
+		{"pull", "acme/api#2", ""},
+		{"pull", "acme/api#3", ""},
+		{"pull", "acme/api#4", ""},
+		{"pull", "acme/api#5", ""}, {"checks", "sha-expected", ""}, {"status", "sha-expected", ""},
+	}
+	if got := g.takeETagCalls(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("calls =\n%v\nwant\n%v", got, want)
+	}
+
+	// A 200 on check-runs after the first call refreshes the PR.
+	fresh := openPR("expected", 5, model.CheckSuccess)
+	g.set(func(f *fakeGH) {
+		f.summaries = map[int]model.PR{5: fresh}
+		f.etagFn = func(c etagCall) (bool, string, error) {
+			if c.kind == "checks" && c.key == "sha-expected" {
+				return true, "e2", nil
+			}
+			return false, c.etag, nil
+		}
+	})
+	h.tick()
+	if snap := h.snapshot(); fmt.Sprint(snap.Changed) != "[expected]" || section(t, snap, ScopeMine).PRs[0].Rollup != model.CheckSuccess {
+		t.Errorf("snapshot = %+v, want PR 5 refreshed", snap)
+	}
+	if got := g.takeSummaryCalls(); fmt.Sprint(got) != "[5]" {
+		t.Errorf("PRSummary calls = %v, want [5]", got)
+	}
+
+	// The rollup is SUCCESS now: no more CI calls for PR 5.
+	g.takeETagCalls()
+	h.tick()
+	for _, c := range g.takeETagCalls() {
+		if c.key == "sha-expected" {
+			t.Errorf("CI call %v after the rollup left PENDING", c)
+		}
+	}
+}
+
+func TestPRPollErrorKeepsBackoff(t *testing.T) {
+	g := newFakeGH()
+	g.notif = notModified(time.Hour)
+	g.reviewPRs = []model.PR{openPR("pr-1", 1, model.CheckSuccess)}
+	g.minePRs = []model.PR{}
+	g.etagFn = func(etagCall) (bool, string, error) { return false, "", errors.New("offline") }
+	h := start(t, g, Options{PRPollInterval: 15 * time.Second, RefreshInterval: time.Minute})
+	h.snapshot()
+
+	h.tick()
+	ups := h.drain()
+	if len(ups) != 1 || ups[0].Err == nil || !strings.Contains(ups[0].Err.Error(), "poll acme/api#1: offline") {
+		t.Fatalf("updates = %+v, want one poll error", ups)
+	}
+	g.set(func(f *fakeGH) { f.etagFn = nil })
+	// A refresh error would retry after one minute too. The poll error
+	// keeps the failure count at zero, so the refresh is at the interval
+	// and succeeds with no error before it.
+	h.tick()
+	h.tick()
+	h.noUpdates()
+	h.wantRefreshes(1)
+	h.tick()
+	if snap := h.snapshot(); !snap.RefreshedAt.Equal(t0.Add(time.Minute)) {
+		t.Errorf("RefreshedAt = %s, want %s", snap.RefreshedAt, t0.Add(time.Minute))
+	}
+	if h.p.failures != 0 {
+		t.Errorf("failures = %d, want 0", h.p.failures)
+	}
+}
+
+func TestPRPollSecondaryLimitBackoff(t *testing.T) {
+	g := newFakeGH()
+	g.notif = notModified(time.Hour)
+	g.reviewPRs = []model.PR{openPR("pr-1", 1, model.CheckSuccess)}
+	g.minePRs = []model.PR{}
+	limited := 4
+	g.etagFn = func(c etagCall) (bool, string, error) {
+		if limited > 0 {
+			limited--
+			return false, c.etag, fmt.Errorf("GET pulls: %w: HTTP 429", gh.ErrSecondaryLimit)
+		}
+		return false, c.etag, nil
+	}
+	h := start(t, g, Options{PRPollInterval: 15 * time.Second, RefreshInterval: 2 * time.Minute})
+	h.drain()
+
+	// Step one second at a time and record the time of each poll.
+	var at []time.Duration
+	for s := 1; s <= 370; s++ {
+		h.step(time.Second)
+		h.drain()
+		if calls := g.takeETagCalls(); len(calls) > 0 {
+			at = append(at, time.Duration(s)*time.Second)
+		}
+	}
+	// 15s, then 30s, 60s, 120s, 120s (the RefreshInterval cap) after the
+	// 429 answers, then 15s after the first good tick.
+	want := []time.Duration{15, 45, 105, 225, 345, 360}
+	for i := range want {
+		want[i] *= time.Second
+	}
+	if fmt.Sprint(at) != fmt.Sprint(want) {
+		t.Errorf("poll times = %v, want %v", at, want)
+	}
+}
+
+// httpDate is t0 as an HTTP date, the Last-Modified of the first check.
+var httpDate = t0.Format(http.TimeFormat)
+
+func threadsReply(threads ...gh.Notification) gh.NotificationsResult {
+	return gh.NotificationsResult{
+		Changed: true, LastModified: t0.Add(time.Hour).Format(http.TimeFormat),
+		PollInterval: time.Hour, Threads: threads,
+	}
+}
+
+func prThread(reason string, n int, updated time.Time) gh.Notification {
+	return gh.Notification{
+		ID: strconv.Itoa(n), Reason: reason, Unread: true, UpdatedAt: updated, Type: "PullRequest",
+		URL: fmt.Sprintf("https://api.github.com/repos/acme/api/pulls/%d", n), Repo: acmeAPI,
+	}
+}
+
+// startNotify runs a poller whose first notification check stores
+// httpDate. The next check is at t0+1m.
+func startNotify(t *testing.T, g *fakeGH) *harness {
+	t.Helper()
+	g.notif = gh.NotificationsResult{Changed: true, LastModified: httpDate, PollInterval: time.Minute}
+	g.reviewPRs = []model.PR{openPR("pr-42", 42, model.CheckSuccess)}
+	h := start(t, g, Options{RefreshInterval: time.Hour, MinRefreshGap: 5 * time.Minute})
+	h.snapshot()
+	return h
+}
+
+func TestNotificationKnownPRRunsSingleRefresh(t *testing.T) {
+	g := newFakeGH()
+	h := startNotify(t, g)
+	fresh := openPR("pr-42", 42, model.CheckFailure)
+	g.set(func(f *fakeGH) {
+		f.summaries = map[int]model.PR{42: fresh}
+		// Two new threads of the same PR give one refresh.
+		f.notif = threadsReply(prThread("comment", 42, t0.Add(30*time.Second)), prThread("author", 42, t0.Add(40*time.Second)))
+	})
+	h.step(time.Minute)
+	snap := h.snapshot()
+	if fmt.Sprint(snap.Changed) != "[pr-42]" || section(t, snap, ScopeNeedsReview).PRs[0].Rollup != model.CheckFailure {
+		t.Errorf("snapshot = %+v, want pr-42 refreshed", snap)
+	}
+	if got := g.takeSummaryCalls(); fmt.Sprint(got) != "[42]" {
+		t.Errorf("PRSummary calls = %v, want [42]", got)
+	}
+	// No full refresh is due: none at the end of the gap.
+	h.step(5 * time.Minute)
+	h.drain()
+	h.wantRefreshes(1)
+}
+
+func TestNotificationReviewRequestedRefreshesAll(t *testing.T) {
+	g := newFakeGH()
+	h := startNotify(t, g)
+	g.set(func(f *fakeGH) { f.notif = threadsReply(prThread("review_requested", 42, t0.Add(30*time.Second))) })
+	h.step(time.Minute)
+	h.noUpdates()
+	if got := g.takeSummaryCalls(); len(got) != 0 {
+		t.Errorf("PRSummary calls = %v, want none", got)
+	}
+	// The full refresh waits for the end of the gap at t0+5m.
+	g.set(func(f *fakeGH) { f.notif = notModified(time.Hour) })
+	h.step(4 * time.Minute)
+	snap := h.snapshot()
+	if !snap.RefreshedAt.Equal(t0.Add(5 * time.Minute)) {
+		t.Errorf("RefreshedAt = %s, want %s", snap.RefreshedAt, t0.Add(5*time.Minute))
+	}
+	h.wantRefreshes(2)
+}
+
+func TestNotificationUnknownPRRefreshesAll(t *testing.T) {
+	tests := []struct {
+		name   string
+		thread gh.Notification
+	}{
+		{"other number", prThread("comment", 7, t0.Add(time.Second))},
+		{"bad URL", func() gh.Notification {
+			n := prThread("comment", 42, t0.Add(time.Second))
+			n.URL = "https://api.github.com/repos/acme/api/issues/42"
+			return n
+		}()},
+		{"other repo", func() gh.Notification {
+			n := prThread("comment", 42, t0.Add(time.Second))
+			n.Repo = model.Repo{Owner: "acme", Name: "web"}
+			return n
+		}()},
+		{"not a PR", gh.Notification{ID: "9", Reason: "ci_activity", Type: "CheckSuite", UpdatedAt: t0.Add(time.Second)}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := newFakeGH()
+			h := startNotify(t, g)
+			g.set(func(f *fakeGH) { f.notif = threadsReply(tt.thread) })
+			h.step(time.Minute)
+			g.set(func(f *fakeGH) { f.notif = notModified(time.Hour) })
+			h.step(4 * time.Minute)
+			h.snapshot()
+			h.wantRefreshes(2)
+			if got := g.takeSummaryCalls(); len(got) != 0 {
+				t.Errorf("PRSummary calls = %v, want none", got)
+			}
+		})
+	}
+}
+
+func TestNotificationOldThreadStartsNothing(t *testing.T) {
+	g := newFakeGH()
+	h := startNotify(t, g)
+	g.set(func(f *fakeGH) {
+		// Unread threads, at and before the previous Last-Modified.
+		f.notif = threadsReply(prThread("comment", 42, t0), prThread("review_requested", 42, t0.Add(-time.Hour)))
+	})
+	h.step(time.Minute)
+	g.set(func(f *fakeGH) { f.notif = notModified(time.Hour) })
+	h.step(5 * time.Minute)
+	h.noUpdates()
+	h.wantRefreshes(1)
+	if got := g.takeSummaryCalls(); len(got) != 0 {
+		t.Errorf("PRSummary calls = %v, want none", got)
+	}
+}
+
+func TestSingleRefreshErrorKeepsSummary(t *testing.T) {
+	g := newFakeGH()
+	h := startNotify(t, g)
+	g.set(func(f *fakeGH) {
+		f.summaryErr = errors.New("boom")
+		f.notif = threadsReply(prThread("comment", 42, t0.Add(time.Second)))
+	})
+	h.step(time.Minute)
+	ups := h.drain()
+	if len(ups) != 1 || ups[0].Err == nil || !strings.Contains(ups[0].Err.Error(), "refresh acme/api#42: boom") {
+		t.Fatalf("updates = %+v, want one refresh error", ups)
+	}
+	if h.p.snapshot.Sections[0].PRs[0].Rollup != model.CheckSuccess {
+		t.Errorf("summary changed after a failed refresh")
+	}
+}
+
+func TestSingleRefreshObeysRateLimitPause(t *testing.T) {
+	g := newFakeGH()
+	h := startNotify(t, g)
+	resetAt := t0.Add(30 * time.Minute)
+	g.set(func(f *fakeGH) {
+		f.rl = gh.RateLimit{Remaining: RateLimitFloor - 1, ResetAt: resetAt}
+		f.summaries = map[int]model.PR{42: openPR("pr-42", 42, model.CheckFailure)}
+		f.notif = threadsReply(prThread("comment", 42, t0.Add(time.Second)))
+	})
+	h.step(time.Minute)
+	if snap := h.snapshot(); !snap.PausedUntil.Equal(resetAt) || snap.RateLimit.Remaining != RateLimitFloor-1 {
+		t.Errorf("snapshot = %+v, want the new rate limit and a pause", snap)
+	}
+
+	// Inside the pause a new thread starts no call.
+	g.takeSummaryCalls()
+	g.set(func(f *fakeGH) { f.notif = threadsReply(prThread("comment", 42, t0.Add(2*time.Hour))) })
+	h.step(time.Minute)
+	h.noUpdates()
+	if got := g.takeSummaryCalls(); len(got) != 0 {
+		t.Errorf("PRSummary calls = %v, want none inside the pause", got)
+	}
+}
+
+func TestPullNumber(t *testing.T) {
+	tests := []struct {
+		url  string
+		want int
+		ok   bool
+	}{
+		{"https://api.github.com/repos/acme/api/pulls/42", 42, true},
+		{"https://ghe.example.com/api/v3/repos/acme/api/pulls/7", 7, true},
+		{"https://api.github.com/repos/acme/api/issues/42", 0, false},
+		{"https://api.github.com/repos/acme/api/pulls/x", 0, false},
+		{"", 0, false},
+		{"://bad", 0, false},
+	}
+	for _, tt := range tests {
+		if got, ok := pullNumber(tt.url); got != tt.want || ok != tt.ok {
+			t.Errorf("pullNumber(%q) = %d %v, want %d %v", tt.url, got, ok, tt.want, tt.ok)
+		}
 	}
 }

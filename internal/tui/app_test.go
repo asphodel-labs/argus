@@ -641,3 +641,91 @@ func TestPaneKeysOfBothPanes(t *testing.T) {
 		sendKeys(m, "esc")
 	}
 }
+
+// changedSnapshot is a single-PR refresh: the RefreshedAt of detailSnapshot
+// and the changed PR IDs.
+func changedSnapshot(changed []string, prs ...model.PR) *poller.Snapshot {
+	s := detailSnapshot(prs...)
+	s.Changed = changed
+	return s
+}
+
+func TestPollerChangedSnapshotMarksAndReloadsShownPR(t *testing.T) {
+	a := testPR("A", "acme/api", 1, "First", "alice")
+	b := testPR("B", "acme/api", 2, "Second", "bob")
+	det := &fakeDetailer{prs: map[string]model.PR{"A": a, "B": b}}
+	m := newPolledModel(t, det, detailSnapshot(a, b))
+
+	// Rows: section, group, A, B. Load A and B, and show B.
+	press(m, "j", "j", "space", "l", "j", "space", "l")
+	if got := det.calls; len(got) != 2 {
+		t.Fatalf("calls = %v, want [A B]", got)
+	}
+
+	// A changed, and the pane shows B: A gets its mark and no call.
+	a2 := commented(a, "carol")
+	poll(m, changedSnapshot([]string{"A"}, a2, b))
+	if !m.list.marks["A"].Activity {
+		t.Fatalf("marks %v, want Activity on A", m.list.marks)
+	}
+	if _, ok := m.list.marks["B"]; ok {
+		t.Fatalf("marks %v, want no mark on B", m.list.marks)
+	}
+	if got := det.calls; len(got) != 2 {
+		t.Fatalf("calls = %v after a change of A, want no new call", got)
+	}
+	if _, ok := m.detail.cache["A"]; ok {
+		t.Fatal("cache keeps the detail of the changed PR A")
+	}
+	if _, ok := m.detail.cache["B"]; !ok {
+		t.Fatal("cache lost the detail of B, which did not change")
+	}
+
+	// B changed, and the pane shows B: B gets a reload.
+	b2 := commented(b, "carol")
+	b2.Title = "Second, changed"
+	det.prs["B"] = b2
+	poll(m, changedSnapshot([]string{"B"}, a2, b2))
+	if !m.list.marks["B"].Activity {
+		t.Fatalf("marks %v, want Activity on B", m.list.marks)
+	}
+	if got := det.calls; len(got) != 3 || got[2] != "B" {
+		t.Fatalf("calls = %v, want [A B B]", got)
+	}
+	if got := detailText(m); !strings.Contains(got, "Second, changed") {
+		t.Fatalf("detail does not show the new title:\n%s", got)
+	}
+	if m.status.LastRefresh != listNow {
+		t.Errorf("LastRefresh = %v, want the RefreshedAt of the full refresh", m.status.LastRefresh)
+	}
+}
+
+// TestPollerChangedSnapshotRunsNotifier checks that a single-PR refresh
+// goes to the notifier as a full refresh does.
+func TestPollerChangedSnapshotRunsNotifier(t *testing.T) {
+	p := newFakePoller()
+	n := &fakeNotifier{calls: make(chan *poller.Snapshot, 4)}
+	tm := newTestProgram(t, Options{Poller: p, Notifier: n})
+
+	at := time.Date(2026, 11, 16, 14, 5, 0, 0, time.Local)
+	first := testSnapshot(at, 1)
+	first.Sections[0].PRs[0].ID = "A"
+	changed := testSnapshot(at, 1)
+	changed.Sections[0].PRs[0].ID = "A"
+	changed.Changed = []string{"A"}
+	for _, snap := range []*poller.Snapshot{first, changed} {
+		p.ch <- poller.Update{Snapshot: snap}
+		select {
+		case got := <-n.calls:
+			if got != snap {
+				t.Fatal("notifier got a different snapshot")
+			}
+		case <-time.After(waitTimeout):
+			t.Fatal("notifier was not called")
+		}
+	}
+	tm.Send(key("q"))
+	if m := finalModel(t, tm); m.Snapshot() != changed {
+		t.Fatal("the model does not hold the single-PR snapshot")
+	}
+}

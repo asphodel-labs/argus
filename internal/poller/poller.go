@@ -3,13 +3,20 @@
 // The poller checks GET /notifications at the poll interval that GitHub
 // sends. It runs a full refresh of all search scopes when new notifications
 // arrive, when the refresh interval elapses, or when the user asks for one.
-// The package has no TUI imports.
+// At each PR poll interval it sends conditional GETs for the PRs of the
+// "needs my review" and "my PRs" sections, and reads again each PR that
+// changed. The package has no TUI imports.
 package poller
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -43,6 +50,10 @@ type GH interface {
 	SearchAll(ctx context.Context, q string) (gh.SearchResult, error)
 	NeedsMyReview(ctx context.Context) (gh.SearchResult, error)
 	Notifications(ctx context.Context, ifModifiedSince string) (gh.NotificationsResult, error)
+	PullETag(ctx context.Context, repo model.Repo, number int, etag string) (bool, string, error)
+	CheckRunsETag(ctx context.Context, repo model.Repo, sha, etag string) (bool, string, error)
+	StatusETag(ctx context.Context, repo model.Repo, sha, etag string) (bool, string, error)
+	PRSummary(ctx context.Context, repo model.Repo, number int) (model.PR, gh.RateLimit, error)
 }
 
 // Clock gives the time and timers. Tests use a fake clock.
@@ -95,6 +106,9 @@ type Snapshot struct {
 	RateLimit   gh.RateLimit
 	// PausedUntil is set while the rate limit pause holds the full refresh.
 	PausedUntil time.Time
+	// Changed holds the IDs of the PRs that a single-PR refresh read again.
+	// It is empty after a full refresh and after a load more.
+	Changed []string
 }
 
 // Update is one message on the updates channel. It has a snapshot or an
@@ -112,6 +126,9 @@ type Options struct {
 	// MinRefreshGap is the minimum time between the start of the last full
 	// refresh and a full refresh that new notifications start.
 	MinRefreshGap time.Duration
+	// PRPollInterval is the time between two ETag polls of the PRs of the
+	// "needs my review" and "my PRs" sections. It must be positive.
+	PRPollInterval time.Duration
 	// Clock is the real clock when nil.
 	Clock Clock
 }
@@ -148,6 +165,17 @@ type Poller struct {
 	failures     int
 	retryAt      time.Time
 	pausedUntil  time.Time
+	nextPRPoll   time.Time
+	prInterval   time.Duration     // PR poll interval after the secondary limit backoff
+	etags        map[string]*etags // ETags of the polled PRs, by PR ID
+	prDue        []string          // IDs of the PRs that wait for a single-PR refresh
+}
+
+// etags are the ETags of the conditional GETs of one PR. ciSHA is the head
+// commit of the check-runs and status ETags.
+type etags struct {
+	pull, checkRuns, status string
+	ciSHA                   string
 }
 
 // New returns a Poller for the scopes of opts.
@@ -174,6 +202,9 @@ func New(g GH, opts Options) *Poller {
 		updates: make(chan Update, updatesBuffer),
 		wake:    make(chan struct{}, 1),
 		state:   state,
+		etags:   map[string]*etags{},
+
+		prInterval: opts.PRPollInterval,
 	}
 }
 
@@ -212,6 +243,7 @@ func (p *Poller) Run(ctx context.Context) error {
 	defer close(p.updates)
 	p.userDue = true
 	p.nextPoll = p.clock.Now()
+	p.nextPRPoll = p.clock.Now().Add(p.prInterval)
 	for {
 		now := p.clock.Now()
 		p.handleRequests(ctx, now)
@@ -221,6 +253,10 @@ func (p *Poller) Run(ctx context.Context) error {
 		if !now.Before(p.refreshAt()) {
 			p.refresh(ctx, now)
 		}
+		if !now.Before(p.nextPRPoll) {
+			p.pollPRs(ctx, now)
+		}
+		p.refreshPRs(ctx, now)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -228,6 +264,9 @@ func (p *Poller) Run(ctx context.Context) error {
 		next := p.nextPoll
 		if at := p.refreshAt(); at.Before(next) {
 			next = at
+		}
+		if p.nextPRPoll.Before(next) {
+			next = p.nextPRPoll
 		}
 		select {
 		case <-ctx.Done():
@@ -276,8 +315,9 @@ func (p *Poller) refreshAt() time.Time {
 	return at
 }
 
-// checkNotifications sends GET /notifications. A 200 with threads after the
-// first check makes a full refresh due at the end of the minimum gap.
+// checkNotifications sends GET /notifications. After the first check, a
+// new thread of a 200 reply starts a single-PR refresh or makes a full
+// refresh due. See handleThreads.
 func (p *Poller) checkNotifications(ctx context.Context, now time.Time) {
 	res, err := p.gh.Notifications(ctx, p.lastModified)
 	if err != nil {
@@ -288,11 +328,251 @@ func (p *Poller) checkNotifications(ctx context.Context, now time.Time) {
 	p.nextPoll = now.Add(res.PollInterval)
 	// The first check only records Last-Modified: the start refresh
 	// already reads the current state.
-	if res.Changed && len(res.Threads) > 0 && p.lastModified != "" {
-		p.notifyDue = true
+	if res.Changed && p.lastModified != "" {
+		p.handleThreads(res.Threads)
 	}
 	if res.LastModified != "" {
 		p.lastModified = res.LastModified
+	}
+}
+
+// handleThreads handles the threads of a 200 reply. A thread is new when
+// its UpdatedAt is after the previous Last-Modified, or when that value
+// does not parse. GitHub sets UpdatedAt on each new event of a thread. A
+// new thread of a PR in the snapshot starts a single-PR refresh, unless its
+// reason is review_requested or assign. Any other new thread makes a full
+// refresh due.
+func (p *Poller) handleThreads(threads []gh.Notification) {
+	since, sinceErr := http.ParseTime(p.lastModified)
+	for _, t := range threads {
+		if sinceErr == nil && !t.UpdatedAt.After(since) {
+			continue
+		}
+		if id, ok := p.threadPR(t); ok {
+			p.markDue(id)
+			continue
+		}
+		p.notifyDue = true
+	}
+}
+
+// threadPR returns the ID of the snapshot PR that the thread t is about. It
+// reports false for a thread that needs a full refresh.
+func (p *Poller) threadPR(t gh.Notification) (string, bool) {
+	if t.Type != "PullRequest" || t.Reason == "review_requested" || t.Reason == "assign" || p.snapshot == nil {
+		return "", false
+	}
+	n, ok := pullNumber(t.URL)
+	if !ok {
+		return "", false
+	}
+	for _, sec := range p.snapshot.Sections {
+		for _, pr := range sec.PRs {
+			if pr.Repo == t.Repo && pr.Number == n {
+				return pr.ID, true
+			}
+		}
+	}
+	return "", false
+}
+
+// pullNumber returns the PR number of an API URL of the form
+// .../repos/{owner}/{repo}/pulls/{number}.
+func pullNumber(raw string) (int, bool) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return 0, false
+	}
+	parts := strings.Split(strings.TrimSuffix(u.Path, "/"), "/")
+	if len(parts) < 2 || parts[len(parts)-2] != "pulls" {
+		return 0, false
+	}
+	n, err := strconv.Atoi(parts[len(parts)-1])
+	if err != nil || n <= 0 {
+		return 0, false
+	}
+	return n, true
+}
+
+func (p *Poller) markDue(id string) {
+	if !slices.Contains(p.prDue, id) {
+		p.prDue = append(p.prDue, id)
+	}
+}
+
+// pollPRs sends the conditional GETs of one PR poll tick. The first 200
+// for a PR only stores the ETag. A later 200 makes a single-PR refresh
+// due. A failed call skips the rest of that PR for the tick. A secondary
+// limit error doubles the PR poll interval, up to RefreshInterval. A tick
+// with no error resets the interval.
+func (p *Poller) pollPRs(ctx context.Context, now time.Time) {
+	defer func() { p.nextPRPoll = now.Add(p.prInterval) }()
+	if p.snapshot == nil {
+		return
+	}
+	var (
+		prs      []model.PR
+		polled   = map[string]bool{}
+		failed   int
+		firstErr error
+		limited  bool
+	)
+	for _, sec := range p.snapshot.Sections {
+		if sec.Scope.Kind != ScopeNeedsReview && sec.Scope.Kind != ScopeMine {
+			continue
+		}
+		for _, pr := range sec.PRs {
+			if !polled[pr.ID] {
+				polled[pr.ID] = true
+				prs = append(prs, pr)
+			}
+		}
+	}
+	for id := range p.etags {
+		if !polled[id] {
+			delete(p.etags, id)
+		}
+	}
+
+	for _, pr := range prs {
+		changed, err := p.pollPR(ctx, pr)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			failed++
+			if firstErr == nil {
+				firstErr = fmt.Errorf("poll %s#%d: %w", pr.Repo.FullName(), pr.Number, err)
+			}
+			limited = limited || errors.Is(err, gh.ErrSecondaryLimit)
+			continue
+		}
+		if changed {
+			p.markDue(pr.ID)
+		}
+	}
+
+	switch {
+	case limited:
+		p.prInterval = min(2*p.prInterval, p.opts.RefreshInterval)
+	case failed == 0:
+		p.prInterval = p.opts.PRPollInterval
+	}
+	if firstErr != nil {
+		if failed > 1 {
+			firstErr = fmt.Errorf("%w (%d of %d PRs failed)", firstErr, failed, len(prs))
+		}
+		p.send(ctx, Update{Err: firstErr})
+	}
+}
+
+// pollPR sends the conditional GETs of one PR and reports whether a call
+// after the first one for its ETag got a 200. It polls check-runs and
+// status of the head commit only while the rollup is PENDING or EXPECTED.
+func (p *Poller) pollPR(ctx context.Context, pr model.PR) (bool, error) {
+	e := p.etags[pr.ID]
+	if e == nil {
+		e = &etags{}
+		p.etags[pr.ID] = e
+	}
+	var hit bool
+	poll := func(stored *string, call func(etag string) (bool, string, error)) error {
+		ok, etag, err := call(*stored)
+		if err != nil {
+			return err
+		}
+		if ok && *stored != "" {
+			hit = true
+		}
+		*stored = etag
+		return nil
+	}
+	if err := poll(&e.pull, func(etag string) (bool, string, error) {
+		return p.gh.PullETag(ctx, pr.Repo, pr.Number, etag)
+	}); err != nil {
+		return false, err
+	}
+	if pr.Rollup != model.CheckPending && pr.Rollup != model.CheckExpected {
+		return hit, nil
+	}
+	if e.ciSHA != pr.HeadSHA {
+		e.ciSHA, e.checkRuns, e.status = pr.HeadSHA, "", ""
+	}
+	if err := poll(&e.checkRuns, func(etag string) (bool, string, error) {
+		return p.gh.CheckRunsETag(ctx, pr.Repo, pr.HeadSHA, etag)
+	}); err != nil {
+		return false, err
+	}
+	if err := poll(&e.status, func(etag string) (bool, string, error) {
+		return p.gh.StatusETag(ctx, pr.Repo, pr.HeadSHA, etag)
+	}); err != nil {
+		return false, err
+	}
+	return hit, nil
+}
+
+// refreshPRs reads again each PR that waits for a single-PR refresh, and
+// sends one snapshot with Changed. A PR whose state is not OPEN leaves
+// every section. A failed read sends an error and keeps the old summary.
+// The rate limit pause holds the rest of the PRs; the full refresh at the
+// end of the pause reads them.
+func (p *Poller) refreshPRs(ctx context.Context, now time.Time) {
+	if p.snapshot == nil {
+		return
+	}
+	var changed []string
+	for len(p.prDue) > 0 && !p.pausedUntil.After(now) {
+		id := p.prDue[0]
+		p.prDue = p.prDue[1:]
+		old, ok := p.findPR(id)
+		if !ok {
+			continue
+		}
+		pr, rl, err := p.gh.PRSummary(ctx, old.Repo, old.Number)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			p.notePause(rl)
+			p.send(ctx, Update{Err: fmt.Errorf("refresh %s#%d: %w", old.Repo.FullName(), old.Number, err)})
+			continue
+		}
+		p.noteRateLimit(rl)
+		p.replacePR(id, pr)
+		changed = append(changed, id)
+	}
+	if len(changed) > 0 {
+		p.sendSnapshot(ctx, now, changed)
+	}
+}
+
+// findPR returns the first PR of the snapshot with the ID id.
+func (p *Poller) findPR(id string) (model.PR, bool) {
+	for _, sec := range p.snapshot.Sections {
+		if i := slices.IndexFunc(sec.PRs, func(pr model.PR) bool { return pr.ID == id }); i >= 0 {
+			return sec.PRs[i], true
+		}
+	}
+	return model.PR{}, false
+}
+
+// replacePR puts pr in place of the PR with the ID id in every section.
+// A PR that is not OPEN leaves the sections, and the Total of each such
+// section goes down by one.
+func (p *Poller) replacePR(id string, pr model.PR) {
+	open := pr.State == string(gh.PRStateOpen)
+	for i := range p.snapshot.Sections {
+		sec := &p.snapshot.Sections[i]
+		j := slices.IndexFunc(sec.PRs, func(old model.PR) bool { return old.ID == id })
+		if j < 0 {
+			continue
+		}
+		if open {
+			sec.PRs[j] = pr
+			continue
+		}
+		sec.PRs = slices.Delete(sec.PRs, j, j+1)
+		sec.Total = max(sec.Total-1, 0)
 	}
 }
 
@@ -316,9 +596,11 @@ func (p *Poller) refresh(ctx context.Context, now time.Time) {
 	}
 	p.failures = 0
 	p.lastSuccess = now
+	// The full refresh reads the PRs that wait for a single-PR refresh.
+	p.prDue = nil
 	p.snapshot = &Snapshot{Sections: sections, RefreshedAt: now}
 	p.noteRateLimit(rl)
-	p.sendSnapshot(ctx, now)
+	p.sendSnapshot(ctx, now, nil)
 }
 
 // fetchAll reads every scope. A paged scope reads the page count that the
@@ -406,7 +688,7 @@ func (p *Poller) loadMore(ctx context.Context, now time.Time, s Scope) {
 	}
 	sec.Total = page.IssueCount
 	p.noteRateLimit(page.RateLimit)
-	p.sendSnapshot(ctx, now)
+	p.sendSnapshot(ctx, now, nil)
 }
 
 // noteRateLimit stores rl in the snapshot and calls notePause.
@@ -430,10 +712,12 @@ func (p *Poller) query(s Scope) string {
 	return fmt.Sprintf(queryPersonal, p.opts.User)
 }
 
-// sendSnapshot sends a copy of the snapshot. The copy shares no slices with
-// the poller, so a later load more does not change it.
-func (p *Poller) sendSnapshot(ctx context.Context, now time.Time) {
+// sendSnapshot sends a copy of the snapshot with the changed PR IDs. The
+// copy shares no slices with the poller, so a later load more does not
+// change it.
+func (p *Poller) sendSnapshot(ctx context.Context, now time.Time, changed []string) {
 	snap := *p.snapshot
+	snap.Changed = changed
 	if p.pausedUntil.After(now) {
 		snap.PausedUntil = p.pausedUntil
 	}

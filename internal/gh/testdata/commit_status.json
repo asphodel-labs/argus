@@ -1,0 +1,8 @@
+{
+  "state": "pending",
+  "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "total_count": 1,
+  "statuses": [
+    {"id": 5001, "context": "ci/jenkins", "state": "pending", "target_url": "https://ci.example.com/1"}
+  ]
+}
