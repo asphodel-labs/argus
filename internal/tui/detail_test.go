@@ -1434,3 +1434,41 @@ func TestTabSwitchShowsTop(t *testing.T) {
 		t.Fatalf("item 1 is not current: %q", got)
 	}
 }
+
+// TestCurrentItemOutsideDiscussions checks the keys that read the current
+// item on Overview and CI, where the pane has no items. They do nothing,
+// and the current item stays for the Discussions tab.
+func TestCurrentItemOutsideDiscussions(t *testing.T) {
+	env := newActionModel(t, actionPR())
+	m := env.m
+	env.press("l", "j", "j")
+	d := &m.detail
+	if d.cur != 1 {
+		t.Fatalf("setup: cur %d, want 1", d.cur)
+	}
+	listWidth, _ := m.layout()
+	for _, tab := range []detailTab{tabOverview, tabCI} {
+		d.setTab(tab)
+		m.focus = FocusList
+		for _, k := range []string{"r", "x", "+"} {
+			env.press(k)
+			if msg := m.Status().Message(); msg != "open the Discussions tab with l or h" || m.Dialogs() != 0 {
+				t.Fatalf("tab %v %s: message %q, dialogs %d", tab, k, msg, m.Dialogs())
+			}
+		}
+		m.focus = FocusDetail
+		env.press("z", "a", "enter", "ctrl+d", "pgdown", "G", "ctrl+u", "g", "g")
+		wheel(m, listWidth+2, 3, tea.MouseWheelDown)
+		click(m, listWidth+2, 2)
+		if d.cur != 1 || len(d.items) != 0 || m.Dialogs() != 0 {
+			t.Fatalf("tab %v: cur %d items %d dialogs %d, want 1, 0, 0", tab, d.cur, len(d.items), m.Dialogs())
+		}
+	}
+	d.setTab(tabDiscussions)
+	if d.cur != 1 || len(env.gh.Calls()) != 0 {
+		t.Fatalf("back on Discussions: cur %d calls %v, want 1 and no calls", d.cur, env.gh.Calls())
+	}
+	if !strings.HasPrefix(ansi.Strip(d.lines[d.items[1].line]), "›") {
+		t.Fatalf("item 1 is not current: %q", ansi.Strip(d.lines[d.items[1].line]))
+	}
+}
