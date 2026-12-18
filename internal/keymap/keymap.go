@@ -51,6 +51,8 @@ const (
 	ActHideDrafts    Action = "hide_drafts"
 	ActBots          Action = "bots"
 	ActAuthorFilter  Action = "author_filter"
+	ActLabelSort     Action = "label_sort"
+	ActLabelFilter   Action = "label_filter"
 	ActLoadMore      Action = "load_more"
 	ActQuit          Action = "quit"
 	ActRefresh       Action = "refresh"
@@ -101,6 +103,8 @@ var actionText = map[Action]string{
 	ActHideDrafts:    "Hide draft PRs",
 	ActBots:          "Bots: all, only, none",
 	ActAuthorFilter:  "Author filter",
+	ActLabelSort:     "Sort: update time or label",
+	ActLabelFilter:   "Label filter",
 	ActLoadMore:      "Load more PRs",
 	ActQuit:          "Quit",
 	ActRefresh:       "Refresh now",

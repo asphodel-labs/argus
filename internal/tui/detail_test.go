@@ -190,8 +190,7 @@ func TestDetailRenderRecordedPR(t *testing.T) {
 		"Add retry to the uploader",
 		"✗ CI failed · acme/api#42 · alice · into main",
 		"Reviews: ✎ bob",
-		"Reviewers: carol, acme/core, copilot · Assignees: alice, dave",
-		"Merge: ✓ mergeable · blocked",
+		"Reviewers: carol, acme/core, copilot · Assignees: alice, dave\nLabels: bug, backend\nMerge: ✓ mergeable · blocked",
 		"Stack 40: 2 of 3",
 		"    1 #41 Add the backoff helper merged",
 		"  › 2 #42 Add retry to the uploader",
@@ -245,6 +244,10 @@ func TestDetailNoPeopleLine(t *testing.T) {
 	got := detailText(m)
 	if strings.Contains(got, "Reviewers:") || strings.Contains(got, "Assignees:") {
 		t.Errorf("detail has a people line:\n%s", got)
+	}
+	// The PR of detail_no_checks.json has no labels.
+	if strings.Contains(got, "Labels:") {
+		t.Errorf("detail has a labels line:\n%s", got)
 	}
 }
 

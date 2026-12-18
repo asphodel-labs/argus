@@ -204,9 +204,12 @@ List pane:
 | `d` | `hide_drafts` | Hide the draft PRs. |
 | `b` | `bots` | Show all PRs, only bot PRs, or no bot PRs. |
 | `u` | `author_filter` | Filter by author. |
+| `s` | `label_sort` | Sort the PRs of each repo group by update time or by the first label. |
+| `L` | `label_filter` | Filter by label. |
 | `m` | `load_more` | Load 50 more PRs in an org or Personal section. |
 
-The filter keys `a`, `d`, `b`, and `u` apply to every section except My PRs.
+The filter keys `a`, `d`, `b`, `u`, and `L` apply to every section except My PRs.
+The sort key `s` applies to every section.
 The detail pane follows the list cursor. On a section, group, or `load more` row, the pane keeps the last PR.
 The pane shows a loaded detail at once. For a PR with no loaded detail, the pane shows `owner/repo#n  Press enter to load.`
 If the cursor stays on that PR for 1 second, the pane loads it.

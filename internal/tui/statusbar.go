@@ -18,7 +18,9 @@ const MessageTimeout = 4 * time.Second
 // message.
 type StatusBar struct {
 	// Filters is the text of the active list filters. Empty means no filter.
-	Filters     string
+	Filters string
+	// LabelSort shows "sort: label" while the list sorts by label.
+	LabelSort   bool
 	LastRefresh time.Time
 	// Err is the error of the last refresh. A successful refresh clears it.
 	Err         error
@@ -55,6 +57,9 @@ func (s *StatusBar) Render(width int, st Styles) string {
 	var left []string
 	if s.Filters != "" {
 		left = append(left, "filters: "+s.Filters)
+	}
+	if s.LabelSort {
+		left = append(left, "sort: label")
 	}
 	switch {
 	case s.Err != nil:

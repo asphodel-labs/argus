@@ -38,6 +38,12 @@ func TestPRDetailFull(t *testing.T) {
 	if pr.Title != "Add retry to the uploader" || pr.Author != (model.Actor{Login: "alice", Typename: "User"}) {
 		t.Errorf("title, author = %q %+v", pr.Title, pr.Author)
 	}
+	if !reflect.DeepEqual(pr.Labels, []string{"bug", "backend"}) {
+		t.Errorf("labels = %q, want [bug backend]", pr.Labels)
+	}
+	if !strings.Contains(reqs[0].Query, "labels(first: 20) { nodes { name } }") {
+		t.Errorf("query has no labels: %q", reqs[0].Query)
+	}
 	if pr.Body != "Retry the upload three times.\n\n## Notes\nNo API change." {
 		t.Errorf("body = %q", pr.Body)
 	}
