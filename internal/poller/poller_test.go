@@ -866,6 +866,51 @@ func TestPRPoll200RefreshesThePR(t *testing.T) {
 	}
 }
 
+func TestPRPollFailedRefreshRetriesNextTick(t *testing.T) {
+	g := newFakeGH()
+	g.notif = notModified(time.Hour)
+	pr := openPR("pr-1", 1, model.CheckSuccess)
+	g.reviewPRs = []model.PR{pr}
+	g.minePRs = []model.PR{}
+	h := start(t, g, prOpts())
+	h.snapshot()
+	h.tick()
+
+	// The poll gets a 200 and stores ETag e2, but the refresh fails.
+	fresh := pr
+	fresh.Title = "new title"
+	g.set(func(f *fakeGH) {
+		f.etagFn = pullChanged(1)
+		f.summaryErr = errors.New("boom")
+		f.summaries = map[int]model.PR{1: fresh}
+	})
+	h.tick()
+	ups := h.drain()
+	if len(ups) != 1 || ups[0].Err == nil || !strings.Contains(ups[0].Err.Error(), "refresh acme/api#1: boom") {
+		t.Fatalf("updates = %+v, want one refresh error", ups)
+	}
+
+	// The next tick gets a 304 and reads the PR again.
+	g.takeETagCalls()
+	g.takeSummaryCalls()
+	g.set(func(f *fakeGH) { f.summaryErr = nil })
+	h.tick()
+	snap := h.snapshot()
+	if got := g.takeETagCalls(); fmt.Sprint(got) != fmt.Sprint([]etagCall{{"pull", "acme/api#1", "e2"}}) {
+		t.Errorf("calls = %v, want a 304 poll with ETag e2", got)
+	}
+	if got := g.takeSummaryCalls(); fmt.Sprint(got) != "[1]" {
+		t.Errorf("PRSummary calls = %v, want [1]", got)
+	}
+	if fmt.Sprint(snap.Changed) != "[pr-1]" {
+		t.Errorf("Changed = %v, want [pr-1]", snap.Changed)
+	}
+	if got := section(t, snap, ScopeNeedsReview).PRs[0].Title; got != "new title" {
+		t.Errorf("title = %q, want the new title", got)
+	}
+	h.wantRefreshes(1)
+}
+
 func TestPRPollMergedPRLeavesSections(t *testing.T) {
 	g := newFakeGH()
 	g.notif = notModified(time.Hour)
