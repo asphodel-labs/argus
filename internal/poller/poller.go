@@ -436,6 +436,11 @@ func (p *Poller) pollPRs(ctx context.Context, now time.Time) {
 
 	for _, pr := range prs {
 		changed, err := p.pollPR(ctx, pr)
+		// A call before the failed one can store a new ETag. The change
+		// of that call still makes the refresh due.
+		if changed {
+			p.markDue(pr.ID)
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return
@@ -445,10 +450,6 @@ func (p *Poller) pollPRs(ctx context.Context, now time.Time) {
 				firstErr = fmt.Errorf("poll %s#%d: %w", pr.Repo.FullName(), pr.Number, err)
 			}
 			limited = limited || errors.Is(err, gh.ErrSecondaryLimit)
-			continue
-		}
-		if changed {
-			p.markDue(pr.ID)
 		}
 	}
 
@@ -469,6 +470,8 @@ func (p *Poller) pollPRs(ctx context.Context, now time.Time) {
 // pollPR sends the conditional GETs of one PR and reports whether a call
 // after the first one for its ETag got a 200. It polls check-runs and
 // status of the head commit only while the rollup is PENDING or EXPECTED.
+// A failed call stops the calls of the PR. The result then still reports
+// a 200 of an earlier call, because that call stored the new ETag.
 func (p *Poller) pollPR(ctx context.Context, pr model.PR) (bool, error) {
 	e := p.etags[pr.ID]
 	if e == nil {
@@ -490,7 +493,7 @@ func (p *Poller) pollPR(ctx context.Context, pr model.PR) (bool, error) {
 	if err := poll(&e.pull, func(etag string) (bool, string, error) {
 		return p.gh.PullETag(ctx, pr.Repo, pr.Number, etag)
 	}); err != nil {
-		return false, err
+		return hit, err
 	}
 	if pr.Rollup != model.CheckPending && pr.Rollup != model.CheckExpected {
 		return hit, nil
@@ -501,12 +504,12 @@ func (p *Poller) pollPR(ctx context.Context, pr model.PR) (bool, error) {
 	if err := poll(&e.checkRuns, func(etag string) (bool, string, error) {
 		return p.gh.CheckRunsETag(ctx, pr.Repo, pr.HeadSHA, etag)
 	}); err != nil {
-		return false, err
+		return hit, err
 	}
 	if err := poll(&e.status, func(etag string) (bool, string, error) {
 		return p.gh.StatusETag(ctx, pr.Repo, pr.HeadSHA, etag)
 	}); err != nil {
-		return false, err
+		return hit, err
 	}
 	return hit, nil
 }

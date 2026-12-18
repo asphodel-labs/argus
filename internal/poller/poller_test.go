@@ -1208,3 +1208,45 @@ func TestPullNumber(t *testing.T) {
 		}
 	}
 }
+
+// TestPRPollChangeBeforeFailedCICall checks that a 200 on the pull call
+// still refreshes the PR when a later CI call of the same tick fails.
+func TestPRPollChangeBeforeFailedCICall(t *testing.T) {
+	g := newFakeGH()
+	g.notif = notModified(time.Hour)
+	g.reviewPRs = []model.PR{openPR("pr-1", 1, model.CheckPending)}
+	g.minePRs = []model.PR{}
+	h := start(t, g, prOpts())
+	h.snapshot()
+	h.tick()
+
+	g.set(func(f *fakeGH) {
+		f.summaries = map[int]model.PR{1: openPR("pr-1", 1, model.CheckSuccess)}
+		f.etagFn = func(c etagCall) (bool, string, error) {
+			switch c.kind {
+			case "pull":
+				return true, "e2", nil
+			case "checks":
+				return false, c.etag, fmt.Errorf("GET check-runs: %w: HTTP 429", gh.ErrSecondaryLimit)
+			}
+			return false, c.etag, nil
+		}
+	})
+	h.tick()
+	ups := h.drain()
+	if len(ups) != 2 || ups[0].Err == nil || ups[1].Snapshot == nil {
+		t.Fatalf("updates = %+v, want a poll error and a snapshot", ups)
+	}
+	if snap := ups[1].Snapshot; fmt.Sprint(snap.Changed) != "[pr-1]" || snap.Sections[0].PRs[0].Rollup != model.CheckSuccess {
+		t.Errorf("snapshot = %+v, want pr-1 refreshed", snap)
+	}
+	if got := g.takeSummaryCalls(); fmt.Sprint(got) != "[1]" {
+		t.Errorf("PRSummary calls = %v, want [1]", got)
+	}
+	// The status call after the failed check-runs call does not go out.
+	for _, c := range g.takeETagCalls() {
+		if c.kind == "status" && c.etag != "" {
+			t.Errorf("status call %v after the failed check-runs call", c)
+		}
+	}
+}
