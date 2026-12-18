@@ -3,9 +3,11 @@ name = "cm/detailtabs-01"
 author = "CM"
 created = "2026-12-18T20:41:43Z"
 base = "2c2b61cb9adb994972feca0970f1998e34238502"
-status = "open"
-head = "2c2b61cb9adb994972feca0970f1998e34238502"
+status = "merged"
+head = "073e757d50ecede8e9c9925e212376a20828c895"
 ready_head = "228ed1d829d6081ca8d4316468a8dd67c81cc8fb"
+merged_as = "aaf18710cf5585c728c92685a094914b8a577564"
+merged_by = "CM <cm@localhost>"
 external_id = "detailtabs#01"
 
 [[revisions]]
