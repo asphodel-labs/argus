@@ -1,0 +1,8 @@
+format = 1
+name = "cm/etagpoll-02"
+author = "CM"
+created = "2026-12-18T20:52:55Z"
+base = "cf052c3b07e6c651d6e4f54747d224fe11a18412"
+status = "open"
+head = "cf052c3b07e6c651d6e4f54747d224fe11a18412"
+external_id = "etagpoll#02"
