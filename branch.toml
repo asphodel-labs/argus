@@ -3,9 +3,11 @@ name = "cm/mergeforce-01"
 author = "CM"
 created = "2026-12-18T20:31:22Z"
 base = "edfb9cd2adc58dc664b942216c5cfe29dd250e7a"
-status = "open"
-head = "edfb9cd2adc58dc664b942216c5cfe29dd250e7a"
+status = "merged"
+head = "6eb3c8278ceba3d541feda18fb40d7934fa1ada9"
 ready_head = "6eb3c8278ceba3d541feda18fb40d7934fa1ada9"
+merged_as = "96aa46d37f99f4b99c07f63350f64f9a4c984b0e"
+merged_by = "CM <cm@localhost>"
 external_id = "mergeforce#01"
 
 [[revisions]]
