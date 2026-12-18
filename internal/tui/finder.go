@@ -132,7 +132,7 @@ func (l *listPane) finderEntries() []finderEntry {
 	for _, si := range l.sectionOrder() {
 		sec := l.snapshot.Sections[si]
 		key := sectionKey(sec.Scope)
-		for _, g := range groupByRepo(l.visiblePRs(sec)) {
+		for _, g := range groupByRepo(l.visiblePRs(sec), l.labelSort) {
 			for _, pr := range g.prs {
 				if seen[pr.ID] {
 					continue

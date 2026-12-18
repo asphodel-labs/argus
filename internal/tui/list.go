@@ -66,6 +66,9 @@ type listPane struct {
 	snapshot *poller.Snapshot
 	filters  Filters
 	folded   map[string]bool
+	// labelSort sorts the PRs of each repository group by the first label
+	// instead of the update time.
+	labelSort bool
 
 	rows   []listRow
 	cursor int
@@ -247,8 +250,9 @@ func (l *listPane) reviewAndMineIDs() map[string]bool {
 // recently updated PR comes first. Inside a group, the most recently
 // updated PR comes first. Equal times keep the snapshot order. The PRs of
 // a stack stay together in position order, at the place of the most
-// recently updated PR of the stack.
-func groupByRepo(prs []model.PR) []repoGroup {
+// recently updated PR of the stack. With byLabel, each group sorts its PRs
+// by the first label name instead. The group order does not change.
+func groupByRepo(prs []model.PR, byLabel bool) []repoGroup {
 	var groups []repoGroup
 	idx := map[string]int{}
 	for _, pr := range prs {
@@ -268,9 +272,26 @@ func groupByRepo(prs []model.PR) []repoGroup {
 		return b.prs[0].UpdatedAt.Compare(a.prs[0].UpdatedAt)
 	})
 	for i := range groups {
+		if byLabel {
+			slices.SortStableFunc(groups[i].prs, compareFirstLabel)
+		}
 		groups[i].prs = stackOrder(groups[i].prs)
 	}
 	return groups
+}
+
+// compareFirstLabel orders PRs by the first label name, case-insensitive.
+// PRs without labels come last.
+func compareFirstLabel(a, b model.PR) int {
+	switch {
+	case len(a.Labels) == 0 && len(b.Labels) == 0:
+		return 0
+	case len(a.Labels) == 0:
+		return 1
+	case len(b.Labels) == 0:
+		return -1
+	}
+	return strings.Compare(strings.ToLower(a.Labels[0]), strings.ToLower(b.Labels[0]))
 }
 
 // stackOrder moves the PRs of each stack next to each other, in position
@@ -336,7 +357,7 @@ func (l *listPane) buildRows() []listRow {
 		if l.folded[key] {
 			continue
 		}
-		for _, g := range groupByRepo(prs) {
+		for _, g := range groupByRepo(prs, l.labelSort) {
 			gk := groupKey(key, g.repo)
 			rows = append(rows, listRow{
 				kind: rowGroup, key: gk, section: si, scope: sec.Scope, title: g.repo, shown: len(g.prs),
@@ -456,6 +477,18 @@ func (l *listPane) reveal(rowKey, section, group string) bool {
 // authors returns the authors of the PRs in the sections that the filters
 // apply to, in login order.
 func (l *listPane) authors() []string {
+	return l.filterValues(func(pr model.PR) []string { return []string{pr.Author.Login} })
+}
+
+// labels returns the label names of the PRs in the sections that the
+// filters apply to, in case-insensitive order.
+func (l *listPane) labels() []string {
+	return l.filterValues(func(pr model.PR) []string { return pr.Labels })
+}
+
+// filterValues returns the values of the PRs in the sections that the
+// filters apply to, once each and in case-insensitive order.
+func (l *listPane) filterValues(values func(model.PR) []string) []string {
 	if l.snapshot == nil {
 		return nil
 	}
@@ -466,10 +499,11 @@ func (l *listPane) authors() []string {
 			continue
 		}
 		for _, pr := range sec.PRs {
-			login := pr.Author.Login
-			if login != "" && !seen[strings.ToLower(login)] {
-				seen[strings.ToLower(login)] = true
-				out = append(out, login)
+			for _, v := range values(pr) {
+				if v != "" && !seen[strings.ToLower(v)] {
+					seen[strings.ToLower(v)] = true
+					out = append(out, v)
+				}
 			}
 		}
 	}
@@ -638,6 +672,9 @@ func age(d time.Duration) string {
 // authorFilterMsg sets the author filter. An empty login shows all authors.
 type authorFilterMsg struct{ login string }
 
+// labelFilterMsg sets the label filter. An empty name shows all PRs.
+type labelFilterMsg struct{ name string }
+
 // handleListAction runs an action of the focused list pane.
 func (m *Model) handleListAction(a keymap.Action) tea.Cmd {
 	l := &m.list
@@ -683,7 +720,15 @@ func (m *Model) handleListAction(a keymap.Action) tea.Cmd {
 		l.filters.Bots = l.filters.Bots.next()
 		m.filtersChanged()
 	case keymap.ActAuthorFilter:
-		return PushDialog(newAuthorPicker(l.authors(), l.filters.Author))
+		return PushDialog(newFilterPicker("Author filter", "all authors", l.authors(), l.filters.Author,
+			func(v string) tea.Msg { return authorFilterMsg{login: v} }))
+	case keymap.ActLabelSort:
+		l.labelSort = !l.labelSort
+		l.rebuild()
+		m.status.LabelSort = l.labelSort
+	case keymap.ActLabelFilter:
+		return PushDialog(newFilterPicker("Label filter", "all labels", l.labels(), l.filters.Label,
+			func(v string) tea.Msg { return labelFilterMsg{name: v} }))
 	case keymap.ActLoadMore:
 		return m.loadMore()
 	}
@@ -714,47 +759,50 @@ func (m *Model) loadMore() tea.Cmd {
 	return m.status.SetMessage("loading more PRs of " + sectionTitle(sec.Scope) + "…")
 }
 
-// pickerRows is the number of entries that the author picker shows.
+// pickerRows is the number of entries that a filter picker shows.
 const pickerRows = 12
 
-// authorPicker is the dialog of the `u` key. The first entry clears the
-// author filter.
-type authorPicker struct {
-	entries []string
-	cursor  int
+// filterPicker is the dialog of the `u` and `L` keys. The first entry,
+// with the text all, clears the filter. pick makes the message of the
+// chosen value.
+type filterPicker struct {
+	title, all string
+	entries    []string
+	cursor     int
+	pick       func(string) tea.Msg
 }
 
-func newAuthorPicker(authors []string, current string) *authorPicker {
-	d := &authorPicker{entries: append([]string{""}, authors...)}
+func newFilterPicker(title, all string, values []string, current string, pick func(string) tea.Msg) *filterPicker {
+	d := &filterPicker{title: title, all: all, entries: append([]string{""}, values...), pick: pick}
 	if i := slices.IndexFunc(d.entries, func(a string) bool { return strings.EqualFold(a, current) }); i > 0 {
 		d.cursor = i
 	}
 	return d
 }
 
-func (d *authorPicker) Update(msg tea.KeyPressMsg) (Dialog, tea.Cmd, bool) {
+func (d *filterPicker) Update(msg tea.KeyPressMsg) (Dialog, tea.Cmd, bool) {
 	switch msg.String() {
 	case "j", "down":
 		d.cursor = min(d.cursor+1, len(d.entries)-1)
 	case "k", "up":
 		d.cursor = max(d.cursor-1, 0)
 	case "enter":
-		login := d.entries[d.cursor]
-		return d, tea.Batch(CloseDialog(), func() tea.Msg { return authorFilterMsg{login: login} }), true
+		v := d.entries[d.cursor]
+		return d, tea.Batch(CloseDialog(), func() tea.Msg { return d.pick(v) }), true
 	default:
 		return d, nil, false
 	}
 	return d, nil, true
 }
 
-func (d *authorPicker) View(int) string {
-	lines := []string{"Author filter", ""}
+func (d *filterPicker) View(int) string {
+	lines := []string{d.title, ""}
 	start := max(min(d.cursor-pickerRows/2, len(d.entries)-pickerRows), 0)
 	end := min(start+pickerRows, len(d.entries))
 	for i := start; i < end; i++ {
 		a := d.entries[i]
 		if a == "" {
-			a = "all authors"
+			a = d.all
 		}
 		marker := "  "
 		if i == d.cursor {
@@ -766,4 +814,4 @@ func (d *authorPicker) View(int) string {
 	return strings.Join(lines, "\n")
 }
 
-func (d *authorPicker) Unsent() bool { return false }
+func (d *filterPicker) Unsent() bool { return false }

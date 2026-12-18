@@ -15,7 +15,8 @@ var (
 		keymap.ActHalfPageDown, keymap.ActHalfPageUp, keymap.ActPageDown, keymap.ActPageUp,
 		keymap.ActNextSection, keymap.ActPrevSection, keymap.ActToggleFold,
 		keymap.ActSelect, keymap.ActLoad, keymap.ActFind, keymap.ActFindNext, keymap.ActFindPrev,
-		keymap.ActHideApproved, keymap.ActHideDrafts, keymap.ActBots, keymap.ActAuthorFilter, keymap.ActLoadMore,
+		keymap.ActHideApproved, keymap.ActHideDrafts, keymap.ActBots, keymap.ActAuthorFilter,
+		keymap.ActLabelSort, keymap.ActLabelFilter, keymap.ActLoadMore,
 	}
 	detailActions = []keymap.Action{
 		keymap.ActDown, keymap.ActUp, keymap.ActTop, keymap.ActBottom,

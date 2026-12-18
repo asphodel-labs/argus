@@ -163,6 +163,12 @@ func TestSearchSummaryFields(t *testing.T) {
 	if !one.CreatedAt.Equal(time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC)) || !one.UpdatedAt.Equal(time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)) {
 		t.Errorf("times = %v %v", one.CreatedAt, one.UpdatedAt)
 	}
+	if !reflect.DeepEqual(one.Labels, []string{"bug", "ui"}) {
+		t.Errorf("labels = %q, want [bug ui]", one.Labels)
+	}
+	if q := ft.requests()[0].Query; !strings.Contains(q, "labels(first: 20) { nodes { name } }") {
+		t.Errorf("query has no labels: %q", q)
+	}
 	if one.CommentCount != 4 || one.ReviewCount != 2 || one.ThreadCount != 2 {
 		t.Errorf("counts = %d %d %d", one.CommentCount, one.ReviewCount, one.ThreadCount)
 	}
@@ -201,6 +207,9 @@ func TestSearchSummaryFields(t *testing.T) {
 	}
 	if !model.IsBot(two.Author, nil) {
 		t.Errorf("bot author = %+v", two.Author)
+	}
+	if len(two.Labels) != 0 {
+		t.Errorf("PR without labels has labels %q", two.Labels)
 	}
 	if two.Stack.InStack() {
 		t.Errorf("PR without a stack has stack %+v", two.Stack)

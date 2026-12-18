@@ -26,6 +26,11 @@ func approved(p *model.PR) { p.ReviewDecision = model.DecisionApproved }
 func draft(p *model.PR)    { p.IsDraft = true }
 func bot(p *model.PR)      { p.Author.Typename = model.TypenameBot }
 
+// labeled sets the label names.
+func labeled(names ...string) prOpt {
+	return func(p *model.PR) { p.Labels = names }
+}
+
 // updated sets UpdatedAt to the minutes before listNow.
 func updated(minutes int) prOpt {
 	return func(p *model.PR) { p.UpdatedAt = listNow.Add(-time.Duration(minutes) * time.Minute) }
@@ -70,17 +75,17 @@ func listSnapshot() *poller.Snapshot {
 		RefreshedAt: listNow,
 		Sections: []poller.Section{
 			{Scope: scopeReview, Total: 2, PRs: []model.PR{
-				testPR("R1", "acme/api", 11, "Fix login", "alice", updated(30)),
+				testPR("R1", "acme/api", 11, "Fix login", "alice", labeled("bug"), updated(30)),
 				testPR("R2", "acme/web", 12, "Bump deps", "renovate", bot, updated(10)),
 			}},
 			{Scope: scopeMine, Total: 3, PRs: []model.PR{
 				testPR("M1", "me/tool", 3, "My tool change", "me", draft, updated(60)),
 				testPR("M2", "acme/api", 4, "My api change", "me", approved, updated(5)),
-				testPR("M3", "me/tool", 5, "Second tool change", "me", updated(20)),
+				testPR("M3", "me/tool", 5, "Second tool change", "me", labeled("mine-only"), updated(20)),
 			}},
 			{Scope: scopeAcme, Total: 15, PRs: []model.PR{
-				testPR("O1", "acme/api", 21, "Add cache", "bob", approved, updated(50)),
-				testPR("O2", "acme/web", 22, "Draft page", "carol", draft, updated(40)),
+				testPR("O1", "acme/api", 21, "Add cache", "bob", approved, labeled("Backend", "bug"), updated(50)),
+				testPR("O2", "acme/web", 22, "Draft page", "carol", draft, labeled("ui"), updated(40)),
 				testPR("O3", "acme/web", 23, "Dependabot update", "dependabot", bot, updated(45)),
 			}},
 			{Scope: scopePersonal, Total: 1, PRs: []model.PR{
@@ -293,7 +298,7 @@ func TestAuthorPickerClear(t *testing.T) {
 	m.Update(authorFilterMsg{login: "bob"})
 	_, cmd := m.Update(key("u"))
 	m.Update(cmd())
-	d, ok := m.dialogs[0].(*authorPicker)
+	d, ok := m.dialogs[0].(*filterPicker)
 	if !ok || d.entries[d.cursor] != "bob" {
 		t.Fatal("picker does not start on the current author")
 	}
@@ -304,6 +309,94 @@ func TestAuthorPickerClear(t *testing.T) {
 	}
 	if m.Filters().Author != "" || m.Dialogs() != 0 {
 		t.Fatalf("author = %q, dialogs %d", m.Filters().Author, m.Dialogs())
+	}
+}
+
+func TestListLabelPicker(t *testing.T) {
+	m := newListModel(t)
+	_, cmd := m.Update(key("L"))
+	m.Update(cmd())
+	d, ok := m.dialogs[0].(*filterPicker)
+	if !ok {
+		t.Fatal("L does not open the label picker")
+	}
+	// My PRs labels (mine-only) are not offered.
+	if want := []string{"", "Backend", "bug", "ui"}; !slices.Equal(d.entries, want) {
+		t.Fatalf("entries = %q, want %q", d.entries, want)
+	}
+	if v := d.View(80); !strings.Contains(v, "Label filter") || !strings.Contains(v, "› all labels") {
+		t.Fatalf("picker view:\n%s", v)
+	}
+	sendKeys(m, "j", "j")
+	_, cmd = m.Update(key("enter"))
+	for _, msg := range cmd().(tea.BatchMsg) {
+		m.Update(msg())
+	}
+	if m.Filters().Label != "bug" || m.Dialogs() != 0 {
+		t.Fatalf("label = %q, dialogs %d", m.Filters().Label, m.Dialogs())
+	}
+	// O1 has "Backend, bug". My PRs keep all PRs.
+	want := []string{"s:needs my review/R1", "s:my PRs/M2", "s:my PRs/M3", "s:my PRs/M1", "s:org acme/O1"}
+	if got := prIDs(m); !slices.Equal(got, want) {
+		t.Fatalf("label bug: %v, want %v", got, want)
+	}
+	if got := ansi.Strip(m.Status().Render(200, m.styles)); !strings.Contains(got, "filters: label bug") {
+		t.Fatalf("status bar = %q", got)
+	}
+	// The match ignores the case.
+	m.Update(labelFilterMsg{name: "BACKEND"})
+	if got := prIDs(m); !slices.Equal(got, []string{"s:my PRs/M2", "s:my PRs/M3", "s:my PRs/M1", "s:org acme/O1"}) {
+		t.Fatalf("label BACKEND: %v", got)
+	}
+}
+
+func TestListLabelSort(t *testing.T) {
+	m := newListModel(t)
+	m.Update(pollerMsg{Snapshot: &poller.Snapshot{
+		RefreshedAt: listNow,
+		Sections: []poller.Section{
+			{Scope: scopeMine, Total: 2, PRs: []model.PR{
+				testPR("M1", "me/tool", 1, "No label", "me", updated(1)),
+				testPR("M2", "me/tool", 2, "Label a", "me", labeled("a"), updated(10)),
+			}},
+			{Scope: scopeAcme, Total: 7, PRs: []model.PR{
+				testPR("W1", "acme/web", 1, "Web", "bob", labeled("zzz"), updated(1)),
+				testPR("A1", "acme/api", 2, "UI", "bob", labeled("ui"), updated(10)),
+				testPR("A2", "acme/api", 3, "None", "bob", updated(5)),
+				testPR("A3", "acme/api", 4, "Old bug", "bob", labeled("Bug", "x"), updated(30)),
+				testPR("A4", "acme/api", 5, "New bug", "bob", labeled("bug"), updated(20)),
+				testPR("S1", "acme/api", 6, "Stack one", "bob", labeled("zzz"), inStack("st", 1, 2), updated(50)),
+				testPR("S2", "acme/api", 7, "Stack two", "bob", labeled("aaa"), inStack("st", 2, 2), updated(40)),
+			}},
+		},
+	}})
+	byTime := []string{
+		"s:my PRs/M1", "s:my PRs/M2",
+		"s:org acme/W1", "s:org acme/A2", "s:org acme/A1", "s:org acme/A4", "s:org acme/A3", "s:org acme/S1", "s:org acme/S2",
+	}
+	if got := prIDs(m); !slices.Equal(got, byTime) {
+		t.Fatalf("update order: %v, want %v", got, byTime)
+	}
+	sendKeys(m, "s")
+	// The repo groups keep their order. The stack goes to the place of S2
+	// ("aaa"). A4 and A3 have the same key: the newer A4 comes first. A2
+	// has no label and comes last.
+	byLabel := []string{
+		"s:my PRs/M2", "s:my PRs/M1",
+		"s:org acme/W1", "s:org acme/S1", "s:org acme/S2", "s:org acme/A4", "s:org acme/A3", "s:org acme/A1", "s:org acme/A2",
+	}
+	if got := prIDs(m); !slices.Equal(got, byLabel) {
+		t.Fatalf("label order: %v, want %v", got, byLabel)
+	}
+	if got := ansi.Strip(m.Status().Render(200, m.styles)); !strings.Contains(got, "sort: label") {
+		t.Fatalf("status bar = %q", got)
+	}
+	sendKeys(m, "s")
+	if got := prIDs(m); !slices.Equal(got, byTime) {
+		t.Fatalf("second s: %v, want %v", got, byTime)
+	}
+	if got := ansi.Strip(m.Status().Render(200, m.styles)); strings.Contains(got, "sort: label") {
+		t.Fatalf("status bar = %q", got)
 	}
 }
 
@@ -540,8 +633,8 @@ func TestListKeysIgnoredUnderHelpAndDetailFocus(t *testing.T) {
 }
 
 func TestFiltersString(t *testing.T) {
-	f := Filters{HideApproved: true, HideDrafts: true, Bots: BotsNone, Author: "bob"}
-	if got := f.String(); got != "no approved, no drafts, no bots, author bob" {
+	f := Filters{HideApproved: true, HideDrafts: true, Bots: BotsNone, Author: "bob", Label: "bug"}
+	if got := f.String(); got != "no approved, no drafts, no bots, author bob, label bug" {
 		t.Fatalf("String = %q", got)
 	}
 }

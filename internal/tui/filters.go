@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/asphodel-labs/argus/internal/model"
@@ -28,6 +29,8 @@ type Filters struct {
 	Bots         BotFilter
 	// Author shows only the PRs of this login. Empty shows all authors.
 	Author string
+	// Label shows only the PRs with this label. Empty shows all PRs.
+	Label string
 }
 
 // Match reports whether the filters keep pr.
@@ -51,6 +54,9 @@ func (f Filters) Match(pr model.PR, botLogins []string) bool {
 	if f.Author != "" && !strings.EqualFold(pr.Author.Login, f.Author) {
 		return false
 	}
+	if f.Label != "" && !slices.ContainsFunc(pr.Labels, func(l string) bool { return strings.EqualFold(l, f.Label) }) {
+		return false
+	}
 	return true
 }
 
@@ -72,6 +78,9 @@ func (f Filters) String() string {
 	}
 	if f.Author != "" {
 		parts = append(parts, "author "+f.Author)
+	}
+	if f.Label != "" {
+		parts = append(parts, "label "+f.Label)
 	}
 	return strings.Join(parts, ", ")
 }

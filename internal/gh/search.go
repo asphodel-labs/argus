@@ -51,6 +51,7 @@ var searchQuery = `query Search($q: String!, $first: Int!, $after: String) {
         baseRefName
         repository { name owner { login } }
         author { __typename login }
+        labels(first: 20) { nodes { name } }
         stack { id number size }
         stackEntry { position }
         commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
@@ -168,8 +169,13 @@ type prSummaryJSON struct {
 	HeadRefOid     string     `json:"headRefOid"`
 	BaseRefName    string     `json:"baseRefName"`
 	Author         *actorJSON `json:"author"`
-	Stack          *stackJSON `json:"stack"`
-	StackEntry     *struct {
+	Labels         struct {
+		Nodes []struct {
+			Name string `json:"name"`
+		} `json:"nodes"`
+	} `json:"labels"`
+	Stack      *stackJSON `json:"stack"`
+	StackEntry *struct {
 		Position int `json:"position"`
 	} `json:"stackEntry"`
 	Repository struct {
@@ -232,6 +238,9 @@ func (p prSummaryJSON) pr() model.PR {
 		CommentCount:   p.Comments.TotalCount,
 		ReviewCount:    p.Reviews.TotalCount,
 		ThreadCount:    p.ReviewThreads.TotalCount,
+	}
+	for _, l := range p.Labels.Nodes {
+		pr.Labels = append(pr.Labels, l.Name)
 	}
 	if p.ReviewDecision != nil {
 		pr.ReviewDecision = model.ReviewDecision(*p.ReviewDecision)

@@ -384,6 +384,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case authorFilterMsg:
 		m.list.filters.Author = msg.login
 		m.filtersChanged()
+	case labelFilterMsg:
+		m.list.filters.Label = msg.name
+		m.filtersChanged()
 	}
 	return nil
 }

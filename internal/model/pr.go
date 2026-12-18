@@ -108,6 +108,8 @@ type PR struct {
 	BaseRef   string
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	// Labels holds the label names in GitHub order.
+	Labels []string
 
 	// Threads holds the review threads. A summary can hold only the last
 	// comment of each thread.
