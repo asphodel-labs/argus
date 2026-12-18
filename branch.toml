@@ -1,0 +1,8 @@
+format = 1
+name = "cm/labels-01"
+author = "CM"
+created = "2026-12-18T20:30:04Z"
+base = "edfb9cd2adc58dc664b942216c5cfe29dd250e7a"
+status = "open"
+head = "edfb9cd2adc58dc664b942216c5cfe29dd250e7a"
+external_id = "labels#01"
