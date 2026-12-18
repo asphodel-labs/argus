@@ -392,6 +392,7 @@ A command other than `:q` acts on the PR in the detail pane. The PR detail must 
 | `:draft` | Convert the PR to a draft. A draft PR shows "already a draft". |
 | `:ready` | Mark the draft PR ready for review. A PR that is not a draft shows "already ready". |
 | `:close` | Close the PR without a merge. A PR that is not open shows "the PR is not open". |
+| `:merge force` | Merge the PR and override the branch protection requirements (BLOCKED or BEHIND). The dialog shows a warning and never enables auto-merge. GitHub allows the merge only if you can bypass the requirements. |
 | `:q` | Quit argus. If a dialog has unsent text, argus asks before it quits. |
 | `:<name>` | Run the custom command with this name. |
 
