@@ -33,6 +33,7 @@ func (m *Model) lineCommands() []lineCommand {
 		{name: "draft", run: (*Model).convertToDraft},
 		{name: "ready", run: (*Model).markReady},
 		{name: "close", run: (*Model).closePR},
+		{name: "merge force", run: (*Model).forceMerge},
 		{name: "q", run: (*Model).requestQuit},
 	}
 	for _, c := range m.commands {
@@ -197,6 +198,16 @@ func (m *Model) markReady() tea.Cmd {
 	return m.action(nil, pr.ID, "mark "+prRef(pr)+" ready", true, func(ctx context.Context) (string, error) {
 		return "", gh.MarkReady(ctx, pr.ID)
 	})
+}
+
+// forceMerge runs ":merge force" on the opened PR. It opens the merge
+// dialog in force mode.
+func (m *Model) forceMerge() tea.Cmd {
+	pr, cmd, ok := m.loadedDetail()
+	if !ok {
+		return cmd
+	}
+	return m.openMerge(pr, true)
 }
 
 // closePR runs ":close" on the opened PR. It closes the PR without a merge.

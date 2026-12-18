@@ -269,19 +269,26 @@ func (m *Model) comment(pr model.PR) tea.Cmd {
 // merge opens the merge dialog for the detail of the PR. The merge sends
 // the head SHA of the detail as expectedHeadOid, so GitHub refuses the
 // merge if the head moved after the detail loaded.
-func (m *Model) merge(pr model.PR) tea.Cmd {
+func (m *Model) merge(pr model.PR) tea.Cmd { return m.openMerge(pr, false) }
+
+// openMerge opens the merge dialog. In force mode (":merge force") the
+// dialog ignores the branch protection states and never enables auto-merge.
+func (m *Model) openMerge(pr model.PR, force bool) tea.Cmd {
 	repo := pr.Repo.FullName()
 	var last model.MergeMethod
 	if m.merges != nil {
 		last, _ = m.merges.MergeMethod(repo)
 	}
 	gh, memory, ref := m.github, m.merges, prRef(pr)
-	d := newMergeDialog(pr, last, m.keyText(keymap.ActUpdateBranch))
+	d := newMergeDialog(pr, last, m.keyText(keymap.ActUpdateBranch), force)
 	d.confirm = func(d *mergeDialog, method model.MergeMethod) tea.Cmd {
 		auto := d.auto
 		desc := "merge " + ref
 		if auto {
 			desc = "enable auto-merge for " + ref
+		}
+		if force {
+			desc = "force merge " + ref
 		}
 		return m.action(d, pr.ID, desc, true, func(ctx context.Context) (string, error) {
 			var err error

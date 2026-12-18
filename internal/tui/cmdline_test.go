@@ -269,3 +269,77 @@ func TestCommandLineQuit(t *testing.T) {
 		t.Fatalf("dialogs %d, want 0", m.Dialogs())
 	}
 }
+
+func blockedPR() model.PR {
+	pr := openPR()
+	pr.MergeStateStatus = "BLOCKED"
+	return pr
+}
+
+func TestForceMergeDialog(t *testing.T) {
+	env := newActionModel(t, blockedPR())
+	env.runLine("merge force")
+	text := strings.Join(strings.Fields(env.dialogText()), " ")
+	for _, want := range []string{
+		"Force merge acme/api#7",
+		"Override: argus merges without the branch protection requirements. GitHub allows it only if you can bypass them.",
+		"[y/enter] force merge",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("dialog lacks %q:\n%s", want, text)
+		}
+	}
+	env.press("y")
+	if calls := env.gh.Calls(); !slices.Equal(calls, []string{"Merge PR_1 MERGE abc123"}) {
+		t.Fatalf("calls %q", calls)
+	}
+	if msg := env.m.Status().Message(); !strings.Contains(msg, "force merge acme/api#7: done") {
+		t.Fatalf("message %q", msg)
+	}
+	if got, _ := env.mem.MergeMethod("acme/api"); got != model.MergeMethodMerge {
+		t.Fatalf("stored method %q", got)
+	}
+}
+
+func TestForceMergePendingChecksNoAuto(t *testing.T) {
+	pr := blockedPR()
+	pr.Rollup = model.CheckPending
+	env := newActionModel(t, pr)
+	env.runLine("merge force")
+	env.press("y")
+	if calls := env.gh.Calls(); !slices.Equal(calls, []string{"Merge PR_1 MERGE abc123"}) {
+		t.Fatalf("calls %q", calls)
+	}
+}
+
+func TestForceMergeNeedsLoadedDetail(t *testing.T) {
+	env := newActionModel(t, blockedPR())
+	delete(env.m.detail.cache, "PR_1")
+	env.runLine("merge force")
+	if msg := env.m.Status().Message(); msg != "the PR detail is not loaded yet" {
+		t.Fatalf("message %q", msg)
+	}
+	if env.m.Dialogs() != 0 {
+		t.Fatalf("dialogs %d", env.m.Dialogs())
+	}
+}
+
+func TestForceMergeErrorKeepsDialog(t *testing.T) {
+	env := newActionModel(t, blockedPR())
+	env.gh.setErr("Merge", errors.New("not allowed to bypass"))
+	env.runLine("merge force")
+	env.press("y")
+	if env.m.Dialogs() != 1 || !strings.Contains(env.dialogText(), "Error: not allowed to bypass") {
+		t.Fatalf("dialog after error:\n%s", env.dialogText())
+	}
+}
+
+func TestCommandLineCompletesMergeForce(t *testing.T) {
+	env := newActionModel(t, blockedPR())
+	env.press(":")
+	env.typeText("mer")
+	env.press("tab")
+	if line := lastLine(env.m); !strings.HasPrefix(line, ":merge force█") {
+		t.Fatalf("last line %q", line)
+	}
+}

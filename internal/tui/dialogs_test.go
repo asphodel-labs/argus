@@ -360,9 +360,36 @@ func TestMergePlan(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			p := base
 			tt.edit(&p)
-			blocked, auto := mergePlan(p, "<Space>U")
+			blocked, auto := mergePlan(p, "<Space>U", false)
 			if auto != tt.auto || (tt.blocked == "") != (blocked == "") || !strings.Contains(blocked, tt.blocked) {
 				t.Fatalf("got %q %v, want %q %v", blocked, auto, tt.blocked, tt.auto)
+			}
+		})
+	}
+}
+
+func TestMergePlanForce(t *testing.T) {
+	tests := []struct {
+		name    string
+		edit    func(*model.PR)
+		blocked string
+	}{
+		{"blocked", func(p *model.PR) { p.MergeStateStatus = "BLOCKED" }, ""},
+		{"blocked pending", func(p *model.PR) { p.MergeStateStatus = "BLOCKED"; p.Rollup = model.CheckPending }, ""},
+		{"behind", func(p *model.PR) { p.MergeStateStatus = "BEHIND" }, ""},
+		{"closed", func(p *model.PR) { p.State = "CLOSED" }, "the PR is not open"},
+		{"draft", func(p *model.PR) { p.IsDraft = true }, "draft"},
+		{"dirty", func(p *model.PR) { p.MergeStateStatus = "DIRTY" }, "conflicts"},
+		{"no methods", func(p *model.PR) { p.MergeMethods = nil }, "no merge method"},
+		{"unknown", func(p *model.PR) { p.MergeStateStatus = "UNKNOWN" }, "not computed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := actionPR()
+			tt.edit(&p)
+			blocked, auto := mergePlan(p, "<Space>U", true)
+			if auto || (tt.blocked == "") != (blocked == "") || !strings.Contains(blocked, tt.blocked) {
+				t.Fatalf("got %q %v, want %q false", blocked, auto, tt.blocked)
 			}
 		})
 	}

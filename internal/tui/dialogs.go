@@ -217,8 +217,10 @@ func mergeLabel(m model.MergeMethod) string {
 // auto-merge on a PR that it can merge now, so a PR with pending checks
 // that are not required gets a direct merge.
 // updateKey is the key of update_branch for the text of a branch that is
-// behind.
-func mergePlan(pr model.PR, updateKey string) (blocked string, auto bool) {
+// behind. In force mode, the BLOCKED and BEHIND states give no reason, and
+// auto is false: GitHub allows the merge only if the user can bypass the
+// branch protection.
+func mergePlan(pr model.PR, updateKey string, force bool) (blocked string, auto bool) {
 	pending := pr.Rollup == model.CheckPending || pr.Rollup == model.CheckExpected
 	switch {
 	case pr.State == "CLOSED" || pr.State == "MERGED":
@@ -229,6 +231,8 @@ func mergePlan(pr model.PR, updateKey string) (blocked string, auto bool) {
 		return "the PR has merge conflicts", false
 	case len(pr.MergeMethods) == 0:
 		return "the repository allows no merge method", false
+	case force && (pr.MergeStateStatus == "BLOCKED" || pr.MergeStateStatus == "BEHIND"):
+		return "", false
 	case pr.MergeStateStatus == "BLOCKED" && pending:
 		return "", true
 	case pr.MergeStateStatus == "BLOCKED":
@@ -248,6 +252,7 @@ type mergeDialog struct {
 	methods []model.MergeMethod
 	cursor  int
 	auto    bool
+	force   bool
 	blocked string
 	sending bool
 	err     error
@@ -257,9 +262,9 @@ type mergeDialog struct {
 
 // newMergeDialog returns the merge dialog for the detail of pr. last is
 // the last merge method for the repository, or empty.
-func newMergeDialog(pr model.PR, last model.MergeMethod, updateKey string) *mergeDialog {
-	d := &mergeDialog{pr: pr, methods: pr.MergeMethods}
-	d.blocked, d.auto = mergePlan(pr, updateKey)
+func newMergeDialog(pr model.PR, last model.MergeMethod, updateKey string, force bool) *mergeDialog {
+	d := &mergeDialog{pr: pr, methods: pr.MergeMethods, force: force}
+	d.blocked, d.auto = mergePlan(pr, updateKey, force)
 	if i := slices.Index(d.methods, last); i >= 0 {
 		d.cursor = i
 	}
@@ -293,11 +298,18 @@ func (d *mergeDialog) Unsent() bool { return false }
 
 func (d *mergeDialog) View(width int) string {
 	width = max(width, 10)
-	title := fmt.Sprintf("Merge %s#%d: %s", d.pr.Repo.FullName(), d.pr.Number, d.pr.Title)
+	verbTitle := "Merge"
+	if d.force {
+		verbTitle = "Force merge"
+	}
+	title := fmt.Sprintf("%s %s#%d: %s", verbTitle, d.pr.Repo.FullName(), d.pr.Number, d.pr.Title)
 	lines := []string{ansi.Truncate(title, width, "…"), ""}
 	if d.blocked != "" {
 		lines = append(lines, ansi.Wrap("Blocked: "+d.blocked, width, ""), "", "[esc] close")
 		return strings.Join(lines, "\n")
+	}
+	if d.force {
+		lines = append(lines, ansi.Wrap("Override: argus merges without the branch protection requirements. GitHub allows it only if you can bypass them.", width, ""), "")
 	}
 	if d.auto {
 		lines = append(lines, ansi.Wrap("Checks are pending. argus enables auto-merge: GitHub merges when the checks pass.", width, ""), "")
@@ -316,6 +328,9 @@ func (d *mergeDialog) View(width int) string {
 	verb := "merge"
 	if d.auto {
 		verb = "enable auto-merge"
+	}
+	if d.force {
+		verb = "force merge"
 	}
 	if d.sending {
 		lines = append(lines, "Sending…")
