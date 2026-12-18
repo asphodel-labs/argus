@@ -3,9 +3,11 @@ name = "cm/etagpoll-02"
 author = "CM"
 created = "2026-12-18T20:52:55Z"
 base = "cf052c3b07e6c651d6e4f54747d224fe11a18412"
-status = "open"
-head = "cf052c3b07e6c651d6e4f54747d224fe11a18412"
+status = "merged"
+head = "273cb6d5f32e25164e51b4dfdef722a28cc2026d"
 ready_head = "273cb6d5f32e25164e51b4dfdef722a28cc2026d"
+merged_as = "ea8d5e5c43033a72d4c6d6a373e5609ca044cab8"
+merged_by = "CM <cm@localhost>"
 external_id = "etagpoll#02"
 
 [[revisions]]
