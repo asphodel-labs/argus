@@ -5,4 +5,12 @@ created = "2026-12-18T20:38:08Z"
 base = "2c2b61cb9adb994972feca0970f1998e34238502"
 status = "open"
 head = "2c2b61cb9adb994972feca0970f1998e34238502"
+ready_head = "edf04eb433a66d369bb691e589e6c10954ec7ff9"
 external_id = "etagpoll#01"
+
+[[revisions]]
+n = 1
+head = "edf04eb433a66d369bb691e589e6c10954ec7ff9"
+base = "2c2b61cb9adb994972feca0970f1998e34238502"
+time = "2026-12-18T20:51:41Z"
+desc = "27b1be4b37c24289"
