@@ -203,6 +203,61 @@ func (c *Client) Notifications(ctx context.Context, ifModifiedSince string) (Not
 	return out, nil
 }
 
+// ErrSecondaryLimit marks a 403 or 429 reply to a conditional GET. GitHub
+// sends these codes when a client hits the secondary rate limit.
+var ErrSecondaryLimit = errors.New("secondary rate limit")
+
+// PullETag sends GET repos/{owner}/{repo}/pulls/{number} with
+// If-None-Match etag. A 304 gives changed false, the same ETag, and no
+// error. A 200 gives changed true and the new ETag.
+func (c *Client) PullETag(ctx context.Context, repo model.Repo, number int, etag string) (bool, string, error) {
+	path := fmt.Sprintf("repos/%s/%s/pulls/%d", repo.Owner, repo.Name, number)
+	return c.conditionalGet(ctx, path, etag)
+}
+
+// CheckRunsETag sends GET repos/{owner}/{repo}/commits/{sha}/check-runs
+// with If-None-Match etag. The result is as for PullETag.
+func (c *Client) CheckRunsETag(ctx context.Context, repo model.Repo, sha, etag string) (bool, string, error) {
+	path := fmt.Sprintf("repos/%s/%s/commits/%s/check-runs", repo.Owner, repo.Name, sha)
+	return c.conditionalGet(ctx, path, etag)
+}
+
+// StatusETag sends GET repos/{owner}/{repo}/commits/{sha}/status with
+// If-None-Match etag. The result is as for PullETag.
+func (c *Client) StatusETag(ctx context.Context, repo model.Repo, sha, etag string) (bool, string, error) {
+	path := fmt.Sprintf("repos/%s/%s/commits/%s/status", repo.Owner, repo.Name, sha)
+	return c.conditionalGet(ctx, path, etag)
+}
+
+// conditionalGet sends GET path with If-None-Match etag when etag is not
+// empty. It discards the body. A 403 or 429 gives an error that wraps
+// ErrSecondaryLimit.
+func (c *Client) conditionalGet(ctx context.Context, path, etag string) (bool, string, error) {
+	if etag != "" {
+		h := http.Header{}
+		h.Set("If-None-Match", etag)
+		ctx = withHeaders(ctx, h)
+	}
+	resp, err := c.rest.RequestWithContext(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		var httpErr *api.HTTPError
+		if errors.As(err, &httpErr) {
+			switch httpErr.StatusCode {
+			case http.StatusNotModified:
+				return false, etag, nil
+			case http.StatusForbidden, http.StatusTooManyRequests:
+				return false, etag, fmt.Errorf("GET %s: %w: %w", path, ErrSecondaryLimit, err)
+			}
+		}
+		return false, etag, fmt.Errorf("GET %s: %w", path, err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	if err := resp.Body.Close(); err != nil {
+		return false, etag, fmt.Errorf("GET %s: %w", path, err)
+	}
+	return true, resp.Header.Get("ETag"), nil
+}
+
 // pollInterval returns the X-Poll-Interval of h, or DefaultPollInterval
 // if the header is missing or not a positive number of seconds.
 func pollInterval(h http.Header) time.Duration {

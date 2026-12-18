@@ -77,6 +77,7 @@ orgs = ["acme"]
 user = ""                 # empty: argus reads the login from `gh api user`
 refresh_interval = "10m"
 min_refresh_gap = "5m"
+pr_poll_interval = "15s"
 repo_root = "~/sources"
 clone_protocol = "ssh"
 bot_logins = ["renovate-bot"]
@@ -104,6 +105,7 @@ run = "gh pr checkout {{.Number}}"
 | `user` | the `gh` login | Your GitHub login. |
 | `refresh_interval` | `10m` | The time between two scheduled full refreshes. |
 | `min_refresh_gap` | `5m` | The minimum time between two full refreshes that new GitHub notifications start. |
+| `pr_poll_interval` | `15s` | The time between two ETag polls of the PRs in Needs my review and My PRs. See [Refresh and rate limit](#refresh-and-rate-limit). |
 | `repo_root` | `~/sources` | argus looks for a clone at `<repo_root>/<owner>/<repo>`. |
 | `clone_protocol` | `ssh` | How argus clones a missing repo. `ssh` runs `git clone git@github.com:<owner>/<repo>.git`. `https` runs `gh repo clone`, which uses the `git_protocol` setting of `gh`. |
 | `bot_logins` | empty | Logins that the `b` filter treats as bots. |
@@ -114,7 +116,7 @@ run = "gh pr checkout {{.Number}}"
 | `[[commands]]` | empty | Custom commands. See [Custom commands](#custom-commands). |
 | `[stats_hook]` | empty | A shell command that gets the PR counts after a refresh. See [Stats hook](#stats-hook). |
 
-`refresh_interval` and `min_refresh_gap` use Go duration syntax, for example `90s` or `10m`. The value must be positive.
+`refresh_interval`, `min_refresh_gap`, and `pr_poll_interval` use Go duration syntax, for example `90s` or `10m`. The value must be positive.
 A path that starts with `~/` is relative to your home directory.
 
 The color names are `failed`, `changes`, `reply`, `draft`, `conflict`, `pending`, `approved`, `accent`, `error`, `muted`, `selection`, `mark_new`, `mark_activity`, and `mark_commits`.
@@ -451,11 +453,16 @@ run = "gh stack checkout {{.Number}} && gh stack sync"
 The poller works in this sequence:
 
 1. Every 60 seconds, or the `X-Poll-Interval` value, argus sends `GET /notifications` with `If-Modified-Since`. A `304` reply costs no rate limit.
-2. A `200` reply with new threads starts a full refresh. This refresh waits until `min_refresh_gap` passed since the start of the last full refresh.
-3. The `refresh_interval` timer and `ctrl+r` start a full refresh. `ctrl+r` does not wait for `min_refresh_gap` or for the backoff.
-4. After a failed refresh, argus keeps the last data. It tries again after 1, 2, 4, 8, and then 10 minutes.
-5. If fewer than 200 GraphQL points remain, argus stops the full refresh until the rate limit resets. This also applies to `ctrl+r` and to a retry after a failed refresh.
-6. `m` loads one more page of one section at once. It does not start a full refresh.
+2. A thread of a `200` reply is new if its `updated_at` is after the `Last-Modified` value of the previous reply. An older thread starts nothing, also if it is unread.
+3. A new thread of a PR in the list reads that PR again at once (a single-PR refresh). This does not apply to the reasons `review_requested` and `assign`.
+4. Any other new thread starts a full refresh. This refresh waits until `min_refresh_gap` passed since the start of the last full refresh.
+5. Every `pr_poll_interval` (15 seconds), argus sends `GET repos/{owner}/{repo}/pulls/{number}` with `If-None-Match` for each PR in Needs my review and My PRs. While the check rollup of a PR is pending or expected, argus also sends `GET .../commits/{sha}/check-runs` and `GET .../commits/{sha}/status` with `If-None-Match`. A `304` reply costs no rate limit. A `200` reply runs a single-PR refresh of that PR.
+6. A single-PR refresh costs one GraphQL query. It replaces the PR in each section, or removes a merged or closed PR. It keeps the "refreshed" time of the status bar.
+7. After a `403` or `429` reply to an ETag poll, argus doubles the time to the next poll, up to `refresh_interval`. A poll with no error sets it back to `pr_poll_interval`. A failed poll does not change the backoff of the full refresh.
+8. The `refresh_interval` timer and `ctrl+r` start a full refresh. `ctrl+r` does not wait for `min_refresh_gap` or for the backoff.
+9. After a failed refresh, argus keeps the last data. It tries again after 1, 2, 4, 8, and then 10 minutes.
+10. If fewer than 200 GraphQL points remain, argus stops the full refresh and the single-PR refresh until the rate limit resets. This also applies to `ctrl+r` and to a retry after a failed refresh.
+11. `m` loads one more page of one section at once. It does not start a full refresh.
 
 One search page of 20 PRs costs 11 GraphQL points. One page of 100 PRs costs 54 points.
 These numbers come from a measurement on 2026-11-16 with the `rateLimit { cost }` field. Thus argus reads pages of 20.
