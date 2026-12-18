@@ -28,6 +28,7 @@ import (
 const (
 	DefaultRefreshInterval = 10 * time.Minute
 	DefaultMinRefreshGap   = 5 * time.Minute
+	DefaultPRPollInterval  = 15 * time.Second
 	DefaultRepoRoot        = "~/sources"
 	DefaultCloneProtocol   = CloneSSH
 )
@@ -48,7 +49,9 @@ type Config struct {
 	// MinRefreshGap is the minimum time between two full refreshes that
 	// new notifications start.
 	MinRefreshGap time.Duration
-	RepoRoot      string
+	// PRPollInterval is the time between two ETag polls of the open PRs.
+	PRPollInterval time.Duration
+	RepoRoot       string
 	// CloneProtocol is CloneSSH or CloneHTTPS.
 	CloneProtocol string
 	BotLogins     []string
@@ -216,6 +219,7 @@ type fileConfig struct {
 	User            string            `toml:"user"`
 	RefreshInterval string            `toml:"refresh_interval"`
 	MinRefreshGap   string            `toml:"min_refresh_gap"`
+	PRPollInterval  string            `toml:"pr_poll_interval"`
 	RepoRoot        string            `toml:"repo_root"`
 	CloneProtocol   string            `toml:"clone_protocol"`
 	BotLogins       []string          `toml:"bot_logins"`
@@ -261,6 +265,7 @@ func Load(path string) (*Config, error) {
 		User:            fc.User,
 		RefreshInterval: DefaultRefreshInterval,
 		MinRefreshGap:   DefaultMinRefreshGap,
+		PRPollInterval:  DefaultPRPollInterval,
 		RepoRoot:        expandHome(DefaultRepoRoot, home),
 		CloneProtocol:   DefaultCloneProtocol,
 		BotLogins:       fc.BotLogins,
@@ -272,6 +277,9 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 	if err := parseDuration("min_refresh_gap", fc.MinRefreshGap, &cfg.MinRefreshGap); err != nil {
+		return nil, err
+	}
+	if err := parseDuration("pr_poll_interval", fc.PRPollInterval, &cfg.PRPollInterval); err != nil {
 		return nil, err
 	}
 	if cfg.QuietHours, err = parseQuietHours(fc.QuietHours); err != nil {

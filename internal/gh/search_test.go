@@ -468,3 +468,44 @@ func TestSearchPRsError(t *testing.T) {
 		t.Fatal("SearchPRs: no error")
 	}
 }
+
+// TestPRSummaryMatchesSearch checks that the single-PR query decodes the
+// same node as the search into the same model.PR.
+func TestPRSummaryMatchesSearch(t *testing.T) {
+	c, _ := newTestClient(t, func(gqlRequest) reply { return fixture(t, "search_page1.json") })
+	res, err := c.Search(context.Background(), "is:pr is:open org:acme", 2, "")
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+
+	c, ft := newTestClient(t, func(gqlRequest) reply { return fixture(t, "pr_summary.json") })
+	pr, rl, err := c.PRSummary(context.Background(), model.Repo{Owner: "acme", Name: "api"}, 101)
+	if err != nil {
+		t.Fatalf("PRSummary: %v", err)
+	}
+	if !reflect.DeepEqual(pr, res.PRs[0]) {
+		t.Errorf("PRSummary =\n%+v\nwant the search node\n%+v", pr, res.PRs[0])
+	}
+	if rl.Cost != 1 || rl.Remaining != 4899 || !rl.ResetAt.Equal(time.Date(2026, 11, 16, 22, 0, 0, 0, time.UTC)) {
+		t.Errorf("rate limit = %+v", rl)
+	}
+	req := ft.requests()[0]
+	if req.Variables["owner"] != "acme" || req.Variables["repo"] != "api" || req.Variables["number"] != float64(101) {
+		t.Errorf("variables = %v", req.Variables)
+	}
+	if !strings.Contains(req.Query, "pullRequest(number: $number)") || !strings.Contains(req.Query, prSummaryFields) ||
+		!strings.Contains(searchQuery, prSummaryFields) || !strings.Contains(req.Query, "rateLimit { cost remaining resetAt }") {
+		t.Errorf("query does not share the summary fields: %q", req.Query)
+	}
+}
+
+func TestPRSummaryNotFound(t *testing.T) {
+	c, _ := newTestClient(t, func(gqlRequest) reply { return fixture(t, "pr_summary_null.json") })
+	_, rl, err := c.PRSummary(context.Background(), model.Repo{Owner: "acme", Name: "api"}, 9)
+	if !errors.Is(err, ErrNotFound) {
+		t.Errorf("err = %v, want ErrNotFound", err)
+	}
+	if rl.Remaining != 4898 {
+		t.Errorf("rate limit = %+v, want the reported value", rl)
+	}
+}

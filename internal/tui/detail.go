@@ -298,6 +298,24 @@ func (d *detailPane) dropCache() bool {
 	return reload
 }
 
+// dropEntries is dropCache for the PRs with the IDs ids only. It reports
+// whether the shown PR is one of them and had a cached detail and no
+// running call.
+func (d *detailPane) dropEntries(ids []string) bool {
+	reload := false
+	for _, id := range ids {
+		if d.hasSel && d.sel.ID == id {
+			_, cached := d.cache[id]
+			reload = cached && !d.loading[id]
+			d.dirty = true
+		}
+		delete(d.cache, id)
+		delete(d.errs, id)
+		delete(d.fetchedFor, id)
+	}
+	return reload
+}
+
 // reloadShown starts a PRDetail call for the shown PR with its summary from
 // the snapshot. A PR that left the snapshot keeps its last summary.
 func (m *Model) reloadShown() tea.Cmd {

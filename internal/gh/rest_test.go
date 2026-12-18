@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -340,5 +341,104 @@ func TestHeaderTransportOnlyForThatRequest(t *testing.T) {
 	}
 	if reqs[0].Header.Get("Authorization") == "" {
 		t.Error("Authorization header missing")
+	}
+}
+
+func TestConditionalGets(t *testing.T) {
+	repo := model.Repo{Owner: "acme", Name: "api"}
+	sha := strings.Repeat("a", 40)
+	tests := []struct {
+		name    string
+		fixture string
+		path    string
+		call    func(c *Client, etag string) (bool, string, error)
+	}{
+		{"pull", "pull.json", "/repos/acme/api/pulls/101", func(c *Client, etag string) (bool, string, error) {
+			return c.PullETag(context.Background(), repo, 101, etag)
+		}},
+		{"check runs", "check_runs.json", "/repos/acme/api/commits/" + sha + "/check-runs", func(c *Client, etag string) (bool, string, error) {
+			return c.CheckRunsETag(context.Background(), repo, sha, etag)
+		}},
+		{"status", "commit_status.json", "/repos/acme/api/commits/" + sha + "/status", func(c *Client, etag string) (bool, string, error) {
+			return c.StatusETag(context.Background(), repo, sha, etag)
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, ft := newRESTTestClient(t, func(r *http.Request) restReply {
+				if r.Header.Get("If-None-Match") == `"e1"` {
+					return restReply{status: http.StatusNotModified, header: http.Header{"Etag": []string{`"e1"`}}}
+				}
+				rep := restFixture(t, tt.fixture)
+				rep.header = http.Header{"Etag": []string{`"e1"`}}
+				return rep
+			})
+
+			changed, etag, err := tt.call(c, "")
+			if err != nil || !changed || etag != `"e1"` {
+				t.Fatalf("first call = %v %q %v, want changed with ETag \"e1\"", changed, etag, err)
+			}
+			changed, etag, err = tt.call(c, `"e1"`)
+			if err != nil || changed || etag != `"e1"` {
+				t.Fatalf("304 call = %v %q %v, want not changed with the same ETag", changed, etag, err)
+			}
+			reqs := ft.requests()
+			if len(reqs) != 2 {
+				t.Fatalf("requests = %d, want 2", len(reqs))
+			}
+			for _, r := range reqs {
+				if r.Method != http.MethodGet || r.URL.Path != tt.path {
+					t.Errorf("request = %s %s, want GET %s", r.Method, r.URL, tt.path)
+				}
+			}
+			if h := reqs[0].Header.Get("If-None-Match"); h != "" {
+				t.Errorf("If-None-Match = %q, want none without an ETag", h)
+			}
+			if h := reqs[1].Header.Get("If-None-Match"); h != `"e1"` {
+				t.Errorf("If-None-Match = %q, want \"e1\"", h)
+			}
+		})
+	}
+}
+
+func TestConditionalGetNewETag(t *testing.T) {
+	c, _ := newRESTTestClient(t, func(*http.Request) restReply {
+		rep := restFixture(t, "pull.json")
+		rep.header = http.Header{"Etag": []string{`W/"e2"`}}
+		return rep
+	})
+	changed, etag, err := c.PullETag(context.Background(), model.Repo{Owner: "acme", Name: "api"}, 101, `"e1"`)
+	if err != nil || !changed || etag != `W/"e2"` {
+		t.Errorf("result = %v %q %v, want changed with ETag W/\"e2\"", changed, etag, err)
+	}
+}
+
+func TestConditionalGetErrors(t *testing.T) {
+	tests := []struct {
+		status    int
+		secondary bool
+	}{
+		{http.StatusForbidden, true},
+		{http.StatusTooManyRequests, true},
+		{http.StatusNotFound, false},
+		{http.StatusInternalServerError, false},
+	}
+	for _, tt := range tests {
+		t.Run(strconv.Itoa(tt.status), func(t *testing.T) {
+			c, _ := newRESTTestClient(t, func(*http.Request) restReply {
+				return restReply{status: tt.status, body: `{"message": "error"}`}
+			})
+			changed, etag, err := c.StatusETag(context.Background(), model.Repo{Owner: "acme", Name: "api"}, "abc", `"e1"`)
+			if err == nil || changed || etag != `"e1"` {
+				t.Fatalf("result = %v %q %v, want an error", changed, etag, err)
+			}
+			if got := errors.Is(err, ErrSecondaryLimit); got != tt.secondary {
+				t.Errorf("errors.Is(err, ErrSecondaryLimit) = %v, want %v (err %v)", got, tt.secondary, err)
+			}
+			var httpErr *api.HTTPError
+			if !errors.As(err, &httpErr) || httpErr.StatusCode != tt.status {
+				t.Errorf("err = %v, want HTTP %d", err, tt.status)
+			}
+		})
 	}
 }

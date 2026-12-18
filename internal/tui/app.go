@@ -519,9 +519,11 @@ func (m *Model) handlePoller(u poller.Update) tea.Cmd {
 	if u.Snapshot == nil {
 		return tea.Batch(cmds...)
 	}
-	// A full refresh sets a new RefreshedAt. A load more keeps the old one.
+	// A full refresh sets a new RefreshedAt. A load more and a single-PR
+	// refresh keep the old one. A single-PR refresh sets Changed.
 	full := m.snapshot != nil && !u.Snapshot.RefreshedAt.Equal(m.snapshot.RefreshedAt)
-	if full {
+	single := m.snapshot != nil && !full && len(u.Snapshot.Changed) > 0
+	if full || single {
 		m.list.addMarks(diffMarks(m.snapshot, u.Snapshot, m.list.me))
 	}
 	m.snapshot = u.Snapshot
@@ -532,7 +534,7 @@ func (m *Model) handlePoller(u poller.Update) tea.Cmd {
 	if load := m.followCursor(); load != nil {
 		cmds = append(cmds, load)
 	}
-	if full && m.detail.dropCache() {
+	if (full && m.detail.dropCache()) || (single && m.detail.dropEntries(u.Snapshot.Changed)) {
 		cmds = append(cmds, m.reloadShown())
 	}
 	m.status.Err = nil
