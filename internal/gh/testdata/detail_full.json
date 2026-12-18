@@ -23,6 +23,7 @@
         "baseRefName": "main",
         "repository": {"name": "api", "owner": {"login": "acme"}},
         "author": {"__typename": "User", "login": "alice"},
+        "labels": {"nodes": [{"name": "bug"}, {"name": "backend"}]},
         "commits": {"nodes": [{"commit": {"statusCheckRollup": {
           "state": "FAILURE",
           "contexts": {"nodes": [

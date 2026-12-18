@@ -53,6 +53,9 @@
 #   hide_drafts             Hide the draft PRs.
 #   bots                    Show all PRs, only bot PRs, or no bot PRs.
 #   author_filter           Filter by author.
+#   label_sort              Sort the PRs of each repo group by update time
+#                           or by the first label.
+#   label_filter            Filter by label.
 #   load_more               Load more PRs in an org or Personal section.
 #
 # The PR actions act on the PR in the detail pane:
@@ -131,6 +134,8 @@ leader = "<Space>"
 "d" = "hide_drafts"
 "b" = "bots"
 "u" = "author_filter"
+"s" = "label_sort"
+"L" = "label_filter"
 "m" = "load_more"
 "q" = "quit"
 "<C-r>" = "refresh"

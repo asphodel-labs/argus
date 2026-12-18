@@ -55,6 +55,7 @@ var detailQuery = fmt.Sprintf(`query PRDetail($owner: String!, $repo: String!, $
       baseRefName
       repository { name owner { login } }
       author { __typename login }
+      labels(first: 20) { nodes { name } }
       commits(last: 1) {
         nodes {
           commit {

@@ -516,6 +516,9 @@ func (b *detailBuilder) build(pr model.PR) {
 	if line := peopleLine(pr); line != "" {
 		b.add(line)
 	}
+	if len(pr.Labels) > 0 {
+		b.add("Labels: " + strings.Join(pr.Labels, ", "))
+	}
 	merge := b.mergeLine(pr)
 	if pr.IsInMergeQueue && status != model.StatusInMergeQueue {
 		merge += " · " + st.Status[model.StatusInMergeQueue].Render(model.StatusInMergeQueue.String())
