@@ -1,6 +1,0 @@
-/bin/
-/argus
-*.test
-*.out
-coverage.*
-/dist/
