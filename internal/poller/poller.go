@@ -516,14 +516,21 @@ func (p *Poller) pollPR(ctx context.Context, pr model.PR) (bool, error) {
 
 // refreshPRs reads again each PR that waits for a single-PR refresh, and
 // sends one snapshot with Changed. A PR whose state is not OPEN leaves
-// every section. A failed read sends an error and keeps the old summary.
-// The rate limit pause holds the rest of the PRs; the full refresh at the
-// end of the pause reads them.
+// every section. A failed read sends an error, keeps the old summary, and
+// makes the PR due again for the next call, because the PR poll already
+// stored the new ETag and gets a 304 after that. The rate limit pause
+// holds the rest of the PRs; the full refresh at the end of the pause
+// reads them.
 func (p *Poller) refreshPRs(ctx context.Context, now time.Time) {
 	if p.snapshot == nil {
 		return
 	}
-	var changed []string
+	var changed, failed []string
+	defer func() {
+		for _, id := range failed {
+			p.markDue(id)
+		}
+	}()
 	for len(p.prDue) > 0 && !p.pausedUntil.After(now) {
 		id := p.prDue[0]
 		p.prDue = p.prDue[1:]
@@ -537,6 +544,7 @@ func (p *Poller) refreshPRs(ctx context.Context, now time.Time) {
 				return
 			}
 			p.notePause(rl)
+			failed = append(failed, id)
 			p.send(ctx, Update{Err: fmt.Errorf("refresh %s#%d: %w", old.Repo.FullName(), old.Number, err)})
 			continue
 		}
