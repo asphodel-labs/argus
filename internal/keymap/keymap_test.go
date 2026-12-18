@@ -143,8 +143,12 @@ func TestKeysFor(t *testing.T) {
 	}
 }
 
+// unboundActions are the actions that default.toml does not bind.
+var unboundActions = map[Action]bool{ActFocusLeft: true, ActFocusRight: true}
+
 // TestActionText checks that each Act constant of keymap.go has a text in
-// actionText, and that default.toml binds each action. The test reads the
+// actionText, and that default.toml binds each action except
+// unboundActions. The test reads the
 // constants from the source file, so a new action without a help text
 // fails it.
 func TestActionText(t *testing.T) {
@@ -174,8 +178,8 @@ func TestActionText(t *testing.T) {
 				if text := a.Text(); text == string(a) || text == "" {
 					t.Errorf("%s (%q) has no text in actionText", name.Name, a)
 				}
-				if !bound[a] {
-					t.Errorf("default.toml does not bind %s (%q)", name.Name, a)
+				if bound[a] == unboundActions[a] {
+					t.Errorf("default.toml binding of %s (%q): got %v, want %v", name.Name, a, bound[a], !unboundActions[a])
 				}
 			}
 		}
@@ -193,7 +197,8 @@ func TestBindings(t *testing.T) {
 	for _, b := range []Binding{
 		{"j", ActDown}, {"<Down>", ActDown}, {"gg", ActTop}, {"<C-d>", ActHalfPageDown},
 		{"<S-Tab>", ActFocusPrev}, {"<leader>U", ActUpdateBranch}, {"za", ActToggleFold},
-		{"<PageDown>", ActPageDown},
+		{"<PageDown>", ActPageDown}, {"l", ActNextTab}, {"<Right>", ActNextTab}, {"h", ActPrevTab},
+		{"<Left>", ActPrevTab}, {"]", ActNextPR}, {"[", ActPrevPR}, {"}", ActNextSection}, {"{", ActPrevSection},
 	} {
 		if !slices.Contains(got, b) {
 			t.Errorf("Bindings() has no %+v", b)

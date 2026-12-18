@@ -131,7 +131,7 @@ func TestMouseWheelList(t *testing.T) {
 func TestMouseDetail(t *testing.T) {
 	m := newDetailModel(t, recordedClient(t, "detail_full.json"), fixedNow, detailSnapshot(fullPR()))
 	m.Update(tea.WindowSizeMsg{Width: 160, Height: 12})
-	press(m, "j", "j", "enter")
+	press(m, "j", "j", "enter", "l")
 	listWidth, _ := m.layout()
 	x := listWidth + 2
 	openAll(m)
@@ -148,7 +148,8 @@ func TestMouseDetail(t *testing.T) {
 	// A click on a line that is not a header does nothing.
 	d.offset = d.items[0].line
 	d.clamp()
-	row := d.items[0].line - d.offset + 1
+	// The border and the tab bar come before the content lines.
+	row := d.items[0].line - d.offset + 2
 	before := detailText(m)
 	click(m, x, row+1)
 	if d.cur != -1 || detailText(m) != before {

@@ -24,7 +24,8 @@ type composeBox struct {
 }
 
 // openCompose shows the text dialog as the inline box of the PR in the
-// detail pane, and gives the focus to the detail pane. Without a loaded
+// detail pane, shows the Discussions tab, and gives the focus to the detail
+// pane. Without a loaded
 // detail, the box has no place, so the dialog opens as a modal dialog. A
 // box with unsent text stays: the user sends it or closes it first.
 func (m *Model) openCompose(pr model.PR, key string, d *textDialog) tea.Cmd {
@@ -34,6 +35,7 @@ func (m *Model) openCompose(pr model.PR, key string, d *textDialog) tea.Cmd {
 	}
 	if c := det.compose; c != nil && c.d.Unsent() {
 		m.focus = FocusDetail
+		det.setTab(tabDiscussions)
 		det.showCompose()
 		return m.status.SetMessage("send or close the open reply first")
 	}
@@ -42,15 +44,18 @@ func (m *Model) openCompose(pr model.PR, key string, d *textDialog) tea.Cmd {
 		det.folds[key] = false
 	}
 	m.focus = FocusDetail
+	det.setTab(tabDiscussions)
 	det.showCompose()
 	return nil
 }
 
 // composeActive reports whether keys and pastes go to the inline box: the
-// box is open on the shown PR, and the detail pane has the focus.
+// box is open on the shown PR, the Discussions tab shows, and the detail
+// pane has the focus.
 func (m *Model) composeActive() bool {
 	c := m.detail.compose
-	return c != nil && m.focus == FocusDetail && m.detail.hasSel && m.detail.sel.ID == c.prID
+	return c != nil && m.focus == FocusDetail && m.detail.tab == tabDiscussions &&
+		m.detail.hasSel && m.detail.sel.ID == c.prID
 }
 
 // handleComposeKey gives a key to the inline box. esc closes the box.

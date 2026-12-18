@@ -32,6 +32,7 @@ var (
 	}
 	globalActions = []keymap.Action{
 		keymap.ActHelp, keymap.ActRefresh, keymap.ActFocusNext, keymap.ActFocusPrev,
+		keymap.ActNextTab, keymap.ActPrevTab, keymap.ActNextPR, keymap.ActPrevPR,
 		keymap.ActFocusLeft, keymap.ActFocusRight, keymap.ActQuit,
 	}
 )

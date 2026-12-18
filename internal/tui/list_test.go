@@ -404,7 +404,7 @@ func TestListLoadMore(t *testing.T) {
 	p := newFakePoller()
 	tm := newListProgram(t, p)
 	// Move to O2 in the org section: Needs my review, My PRs, Org acme.
-	for _, k := range []string{"]", "]", "j", "j", "m"} {
+	for _, k := range []string{"}", "}", "j", "j", "m"} {
 		tm.Send(key(k))
 	}
 	waitForText(t, tm, "loading more PRs of Org acme")
@@ -433,7 +433,7 @@ func TestListLoadMore(t *testing.T) {
 func TestListLoadMoreAllLoaded(t *testing.T) {
 	m := newListModel(t)
 	p := m.poller.(*fakePoller)
-	for _, keys := range [][]string{{}, {"]"}, {"]", "]", "]"}} {
+	for _, keys := range [][]string{{}, {"}"}, {"}", "}", "}"}} {
 		sendKeys(m, "g", "g")
 		sendKeys(m, keys...)
 		sendKeys(m, "m")
@@ -450,7 +450,7 @@ func TestListSelectionAfterRefresh(t *testing.T) {
 	p := newFakePoller()
 	tm := newListProgram(t, p)
 	// Select O3 (Dependabot update): ] ] to the org header, then j j j.
-	for _, k := range []string{"]", "]", "j", "j", "j"} {
+	for _, k := range []string{"}", "}", "j", "j", "j"} {
 		tm.Send(key(k))
 	}
 	snap := listSnapshot()
@@ -504,11 +504,11 @@ func TestListNavigation(t *testing.T) {
 		{[]string{"j"}, last},
 		{[]string{"g", "g"}, 0},
 		{[]string{"k"}, 0},
-		{[]string{"]"}, 5},
-		{[]string{"]"}, 11},
-		{[]string{"["}, 5},
-		{[]string{"["}, 0},
-		{[]string{"["}, 0},
+		{[]string{"}"}, 5},
+		{[]string{"}"}, 11},
+		{[]string{"{"}, 5},
+		{[]string{"{"}, 0},
+		{[]string{"{"}, 0},
 		{[]string{"ctrl+d"}, 18},
 		{[]string{"ctrl+d"}, last},
 		{[]string{"ctrl+u", "ctrl+u"}, 0},
@@ -529,7 +529,7 @@ func TestListNavigation(t *testing.T) {
 
 func TestListFold(t *testing.T) {
 	m := newListModel(t)
-	sendKeys(m, "]", "z", "a")
+	sendKeys(m, "}", "z", "a")
 	if m.list.cursor != 5 || m.list.rows[5].title != "My PRs" {
 		t.Fatalf("cursor = %d, want the My PRs row", m.list.cursor)
 	}
@@ -546,7 +546,7 @@ func TestListFold(t *testing.T) {
 func TestListFoldRepoGroup(t *testing.T) {
 	m := newListModel(t)
 	// za on a PR row folds its repository group: M2 is in acme/api.
-	sendKeys(m, "]", "j", "j", "z", "a")
+	sendKeys(m, "}", "j", "j", "z", "a")
 	if m.list.cursor != 6 {
 		t.Fatalf("cursor = %d, want the acme/api row 6", m.list.cursor)
 	}
@@ -587,9 +587,9 @@ func TestListEnterAndSpaceOpenPR(t *testing.T) {
 	}
 	tm.Send(key("enter"))
 	waitForText(t, tm, "acme/api#11 · alice")
-	// enter moved the focus to the detail pane; h moves it back.
-	// space opens the PR under the cursor (M2) and keeps the focus.
-	tm.Send(key("h"))
+	// enter moved the focus to the detail pane; tab moves it back.
+	// <Space>l opens the PR under the cursor (M2) and keeps the focus.
+	tm.Send(key("tab"))
 	tm.Send(key("j"))
 	tm.Send(key("j"))
 	tm.Send(key("j"))
@@ -882,7 +882,7 @@ func TestListUnmarkedRowKeepsAlignment(t *testing.T) {
 func TestListFoldedRowShowsMarkDot(t *testing.T) {
 	m := newListModel(t)
 	// Fold the Needs my review section and the acme/api group of My PRs.
-	sendKeys(m, "z", "a", "]", "j", "z", "a")
+	sendKeys(m, "z", "a", "}", "j", "z", "a")
 	got := rowText(m)
 	if got[0] != "▸ Needs my review (2)" || got[2] != "▸ acme/api (1)" {
 		t.Fatalf("folded rows with no marks:\n%s", strings.Join(got, "\n"))

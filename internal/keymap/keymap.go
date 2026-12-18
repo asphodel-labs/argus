@@ -28,6 +28,10 @@ const (
 	ActFocusRight    Action = "focus_right"
 	ActNextSection   Action = "next_section"
 	ActPrevSection   Action = "prev_section"
+	ActNextTab       Action = "next_tab"
+	ActPrevTab       Action = "prev_tab"
+	ActNextPR        Action = "next_pr"
+	ActPrevPR        Action = "prev_pr"
 	ActToggleFold    Action = "toggle_fold"
 	ActSelect        Action = "select"
 	ActLoad          Action = "load"
@@ -78,8 +82,12 @@ var actionText = map[Action]string{
 	ActFocusPrev:     "Previous pane",
 	ActFocusLeft:     "Focus the list pane",
 	ActFocusRight:    "Focus the detail pane",
-	ActNextSection:   "Next section or thread",
-	ActPrevSection:   "Previous section or thread",
+	ActNextSection:   "Next section",
+	ActPrevSection:   "Previous section",
+	ActNextTab:       "Next detail tab",
+	ActPrevTab:       "Previous detail tab",
+	ActNextPR:        "Open the next PR",
+	ActPrevPR:        "Open the previous PR",
 	ActToggleFold:    "Fold or open",
 	ActSelect:        "Open the PR, or fold the item",
 	ActLoad:          "Load the PR, stay in the list",

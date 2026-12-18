@@ -22,6 +22,10 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 	}
 	// The top border takes the first line of a pane.
 	row := mouse.Y - 1
+	if pane == FocusDetail {
+		// The tab bar takes the first line of the detail pane.
+		row--
+	}
 	switch msg.(type) {
 	case tea.MouseWheelMsg:
 		n := wheelLines
@@ -79,8 +83,9 @@ func (m *Model) clickList(row int) tea.Cmd {
 	return nil
 }
 
-// click makes the clicked item current and folds or opens it. A click on a
-// line that is not an item header does nothing.
+// click makes the clicked item current and folds or opens it. row is the
+// content line under the tab bar. A click on a line that is not an item
+// header does nothing.
 func (d *detailPane) click(row int) {
 	if !d.hasSel || row < 0 || row >= d.height {
 		return

@@ -10,7 +10,7 @@ import (
 
 func TestReplyBoxShowsThread(t *testing.T) {
 	env := newActionModel(t, actionPR())
-	env.press("]", "r")
+	env.press("l", "j", "r")
 	if env.m.Dialogs() != 0 || env.m.detail.compose == nil {
 		t.Fatalf("dialogs %d, box %v: want the inline box", env.m.Dialogs(), env.m.detail.compose)
 	}
@@ -35,7 +35,7 @@ func TestReplyBoxShowsThread(t *testing.T) {
 func TestReplyBoxErrorKeepsText(t *testing.T) {
 	env := newActionModel(t, actionPR())
 	env.gh.setErr("ReplyToThread", errors.New("boom"))
-	env.press("]", "r")
+	env.press("l", "j", "r")
 	env.typeText("ok")
 	env.send(ctrlS)
 	c := env.m.detail.compose
@@ -49,24 +49,27 @@ func TestReplyBoxErrorKeepsText(t *testing.T) {
 
 func TestReplyBoxEscCloses(t *testing.T) {
 	env := newActionModel(t, actionPR())
-	env.press("]", "r")
+	env.press("l", "j", "r")
 	env.typeText("x")
 	env.press("esc")
 	if env.m.detail.compose != nil || len(env.gh.Calls()) != 0 {
 		t.Fatalf("esc: box %v calls %v", env.m.detail.compose, env.gh.Calls())
 	}
 	// The keys work in the detail pane again.
-	env.press("]")
+	env.press("j")
 	if env.m.detail.cur != 1 {
-		t.Fatalf("cur %d after ], want 1", env.m.detail.cur)
+		t.Fatalf("cur %d after j, want 1", env.m.detail.cur)
 	}
 }
 
 func TestCommentBoxAtConversationEnd(t *testing.T) {
 	env := newActionModel(t, actionPR())
+	if env.m.detail.tab != tabOverview {
+		t.Fatalf("setup: tab %v, want Overview", env.m.detail.tab)
+	}
 	env.press("c")
-	if env.m.Dialogs() != 0 || env.m.Focus() != FocusDetail {
-		t.Fatalf("dialogs %d focus %v", env.m.Dialogs(), env.m.Focus())
+	if env.m.Dialogs() != 0 || env.m.Focus() != FocusDetail || env.m.detail.tab != tabDiscussions {
+		t.Fatalf("dialogs %d focus %v tab %v", env.m.Dialogs(), env.m.Focus(), env.m.detail.tab)
 	}
 	env.typeText("hi")
 	got := detailText(env.m)
@@ -89,7 +92,7 @@ func TestCommentWithoutDetailIsModal(t *testing.T) {
 func TestReplyBoxStaysOnScreen(t *testing.T) {
 	env := newActionModel(t, actionPR())
 	env.m.Update(tea.WindowSizeMsg{Width: 160, Height: 12})
-	env.press("]", "r")
+	env.press("l", "j", "r")
 	d := &env.m.detail
 	for range 8 {
 		env.typeText("a")
@@ -103,7 +106,7 @@ func TestReplyBoxStaysOnScreen(t *testing.T) {
 func TestReplyBoxPasteAndEditor(t *testing.T) {
 	fakeEditor(t, `printf 'from editor' > "$1"`)
 	env := newActionModel(t, actionPR())
-	env.press("]", "r")
+	env.press("l", "j", "r")
 	drive(env.m, func() tea.Cmd { _, c := env.m.Update(tea.PasteMsg{Content: "pasted"}); return c }())
 	if v := env.m.detail.compose.d.value(); v != "pasted" {
 		t.Fatalf("value %q after paste", v)
@@ -118,7 +121,7 @@ func TestReplyBoxPasteAndEditor(t *testing.T) {
 
 func TestReplyBoxUnsentAsksBeforeQuit(t *testing.T) {
 	env := newActionModel(t, actionPR())
-	env.press("]", "r")
+	env.press("l", "j", "r")
 	env.typeText("draft")
 	env.press("ctrl+c")
 	if _, ok := env.m.topDialog().(*confirmQuitDialog); !ok {
@@ -128,7 +131,7 @@ func TestReplyBoxUnsentAsksBeforeQuit(t *testing.T) {
 
 func TestReplyBoxKeepsUnsentText(t *testing.T) {
 	env := newActionModel(t, actionPR())
-	env.press("]", "r")
+	env.press("l", "j", "r")
 	env.typeText("draft")
 	// A click on the list moves the focus, then r on the second thread.
 	env.m.focus = FocusList

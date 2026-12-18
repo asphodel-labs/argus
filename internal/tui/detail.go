@@ -62,8 +62,19 @@ const (
 	itemReview
 )
 
+// detailTab is a tab of the detail pane.
+type detailTab int
+
+// The tabs of the detail pane, in tab bar order.
+const (
+	tabOverview detailTab = iota
+	tabDiscussions
+	tabCI
+	tabCount
+)
+
 // detailPane is the state of the detail pane: the cache, the selected PR,
-// the scroll position, the current item, and the folds.
+// the tab, the scroll position, the current item, and the folds.
 type detailPane struct {
 	me     string
 	now    func() time.Time
@@ -78,6 +89,11 @@ type detailPane struct {
 	sel    model.PR
 	hasSel bool
 
+	// tab is the shown tab. It stays when the selected PR changes.
+	tab detailTab
+
+	// height is the number of content lines. The tab bar is one more line
+	// above them.
 	width, height int
 	offset        int
 	// cur is the index of the current item, or -1.
@@ -120,7 +136,7 @@ func (d *detailPane) setSize(width, height int) {
 	if width != d.width {
 		d.dirty = true
 	}
-	d.width, d.height = max(width, 1), max(height, 1)
+	d.width, d.height = max(width, 1), max(height-1, 1)
 	d.clamp()
 }
 
@@ -141,6 +157,44 @@ func (d *detailPane) selectPR(pr model.PR) {
 		d.dirty = true
 	}
 	d.sel, d.hasSel = pr, true
+}
+
+// setTab shows tab t from its top. On the Discussions tab the current item
+// stays current, and its header is on the screen.
+func (d *detailPane) setTab(t detailTab) {
+	d.tab = t
+	d.offset = 0
+	d.dirty = true
+	d.layout()
+	if t == tabDiscussions && d.cur >= 0 && d.cur < len(d.items) {
+		d.offset = d.items[d.cur].line
+		d.clamp()
+	}
+}
+
+// stepTab shows the next (dir 1) or previous (dir -1) tab, with wrap
+// around. The Discussions tab gives the focus to the detail pane, and the
+// other tabs give it to the list pane.
+func (m *Model) stepTab(dir int) {
+	t := (m.detail.tab + detailTab(dir) + tabCount) % tabCount
+	m.detail.setTab(t)
+	m.focus = FocusList
+	if t == tabDiscussions {
+		m.focus = FocusDetail
+	}
+}
+
+// stepPR moves the list cursor to the next (dir 1) or previous (dir -1) PR
+// row and opens the PR at once. Without such a row nothing changes.
+func (m *Model) stepPR(dir int) tea.Cmd {
+	l := &m.list
+	for i := l.cursor + dir; i >= 0 && i < len(l.rows); i += dir {
+		if l.rows[i].kind == rowPR {
+			l.setCursor(i)
+			return m.openPR(l.rows[i].pr)
+		}
+	}
+	return nil
 }
 
 // needsFetch reports whether the selected PR needs a PRDetail call. An
@@ -307,15 +361,24 @@ func (m *Model) fetchDetail(pr model.PR) tea.Cmd {
 	}
 }
 
-// handleDetailAction runs an action of the focused detail pane.
+// handleDetailAction runs an action of the focused detail pane. On the
+// Discussions tab, down and up move the current item. On the other tabs,
+// they move the list cursor.
 func (m *Model) handleDetailAction(a keymap.Action) tea.Cmd {
 	d := &m.detail
 	d.layout()
 	switch a {
-	case keymap.ActDown:
-		d.offset++
-	case keymap.ActUp:
-		d.offset--
+	case keymap.ActNextSection, keymap.ActPrevSection:
+		return m.handleListAction(a)
+	case keymap.ActDown, keymap.ActUp:
+		if d.tab != tabDiscussions {
+			return m.handleListAction(a)
+		}
+		if a == keymap.ActDown {
+			d.jumpItem(1)
+		} else {
+			d.jumpItem(-1)
+		}
 	case keymap.ActTop:
 		d.offset = 0
 	case keymap.ActBottom:
@@ -328,10 +391,6 @@ func (m *Model) handleDetailAction(a keymap.Action) tea.Cmd {
 		d.offset += max(d.height, 1)
 	case keymap.ActPageUp:
 		d.offset -= max(d.height, 1)
-	case keymap.ActNextSection:
-		d.jumpItem(1)
-	case keymap.ActPrevSection:
-		d.jumpItem(-1)
 	case keymap.ActToggleFold, keymap.ActSelect:
 		d.toggleFold()
 		return nil
@@ -427,12 +486,57 @@ func (d *detailPane) isFolded(key string) bool {
 	return true
 }
 
-// view renders the visible lines for the inner width and height.
+// tabBar returns the tab bar line. The counts show when the detail is
+// loaded.
+func (d *detailPane) tabBar() string {
+	st := d.styles
+	names := []string{"Overview", "Discussions", "CI"}
+	if e, ok := d.entry(); ok {
+		names[tabDiscussions] += fmt.Sprintf(" (%d)", discussionCount(e.pr))
+		names[tabCI] += fmt.Sprintf(" (%d)", len(e.pr.Checks))
+	}
+	parts := make([]string, len(names))
+	for i, n := range names {
+		style := st.Muted
+		if detailTab(i) == d.tab {
+			style = st.Title
+		}
+		parts[i] = style.Render(n)
+	}
+	return ansi.Truncate(strings.Join(parts, "  "), d.width, "…")
+}
+
+// discussionCount returns the number of threads, PR comments, and reviews
+// with a body of pr.
+func discussionCount(pr model.PR) int {
+	n := len(pr.Threads) + len(pr.Comments)
+	for _, r := range pr.Reviews {
+		if hasConversationBody(r) {
+			n++
+		}
+	}
+	return n
+}
+
+// hasConversationBody reports whether the review shows in the
+// conversation: it has a body and it is not pending.
+func hasConversationBody(r model.Review) bool {
+	return strings.TrimSpace(r.Body) != "" && r.State != "PENDING"
+}
+
+// view renders the tab bar and the visible lines for the inner width and
+// height.
 func (d *detailPane) view() string {
 	st := d.styles
 	if !d.hasSel {
 		return st.Muted.Render("No PR open. Move the cursor to a PR in the list.")
 	}
+	return d.tabBar() + "\n" + d.body()
+}
+
+// body renders the visible content lines of the tab, or the load state.
+func (d *detailPane) body() string {
+	st := d.styles
 	d.layout()
 	if _, ok := d.entry(); !ok {
 		ref := d.sel.Repo.FullName() + "#" + strconv.Itoa(d.sel.Number)
@@ -472,7 +576,9 @@ func (d *detailPane) layout() {
 	d.composeEnd = -1
 	b.build(e.pr)
 	d.lines, d.items = b.lines, b.items
-	if d.cur >= len(d.items) {
+	// Only the Discussions tab has items. The current item stays while
+	// another tab shows.
+	if d.tab == tabDiscussions && d.cur >= len(d.items) {
 		d.cur = len(d.items) - 1
 	}
 	d.clamp()
@@ -523,19 +629,34 @@ func (b *detailBuilder) wrap(text string, indent int) {
 	}
 }
 
+// build adds the content lines of the shown tab.
 func (b *detailBuilder) build(pr model.PR) {
+	switch b.d.tab {
+	case tabDiscussions:
+		b.discussions(pr)
+	case tabCI:
+		b.checks(pr)
+	default:
+		b.overview(pr)
+	}
+}
+
+// overview adds the title, the status, the update time, the labels, the
+// reviews, the people, the merge state, the stack, and the description.
+func (b *detailBuilder) overview(pr model.PR) {
 	st := b.d.styles
 	b.wrap(st.Title.Render(pr.Title), 0)
 	status := model.DeriveStatus(pr, b.d.me)
 	ss := st.Status[status]
 	b.add(ss.Render(status.Icon()+" "+status.String()) + st.Muted.Render(fmt.Sprintf(" · %s#%d · %s · into %s",
 		pr.Repo.FullName(), pr.Number, pr.Author.Login, pr.BaseRef)))
+	b.add(updatedLine(pr.UpdatedAt, b.d.now()))
+	if len(pr.Labels) > 0 {
+		b.add("Labels: " + strings.Join(pr.Labels, ", "))
+	}
 	b.add("Reviews: " + b.reviewsLine(pr))
 	if line := peopleLine(pr); line != "" {
 		b.add(line)
-	}
-	if len(pr.Labels) > 0 {
-		b.add("Labels: " + strings.Join(pr.Labels, ", "))
 	}
 	merge := b.mergeLine(pr)
 	if pr.IsInMergeQueue && status != model.StatusInMergeQueue {
@@ -543,19 +664,27 @@ func (b *detailBuilder) build(pr model.PR) {
 	}
 	b.add("Merge: " + merge)
 	b.stack(pr)
-	b.add("")
-	b.checks(pr)
 	b.add("", st.Title.Render("Description"))
 	if strings.TrimSpace(pr.Body) == "" {
 		b.add(st.Muted.Render("No description."))
 	} else {
 		b.add(b.d.renderBody(pr, b.width))
 	}
+}
+
+// updatedLine returns "Updated <age> (<YYYY-MM-DD HH:MM>)" in local time.
+func updatedLine(at, now time.Time) string {
+	return "Updated " + age(now.Sub(at)) + " (" + at.Local().Format("2006-01-02 15:04") + ")"
+}
+
+// discussions adds the threads, unresolved first, and the conversation.
+func (b *detailBuilder) discussions(pr model.PR) {
+	st := b.d.styles
 	title := fmt.Sprintf("Threads (%d)", len(pr.Threads))
 	if pr.ThreadCount > len(pr.Threads) {
 		title = fmt.Sprintf("Threads (%d of %d)", len(pr.Threads), pr.ThreadCount)
 	}
-	b.add("", st.Title.Render(title))
+	b.add(st.Title.Render(title))
 	if len(pr.Threads) == 0 {
 		b.add(st.Muted.Render("No review threads."))
 	}
@@ -723,7 +852,7 @@ func (b *detailBuilder) conversation(pr model.PR) {
 		entries = append(entries, entry{key: c.ID, kind: itemComment, author: c.Author.Login, verb: "commented", body: c.Body, at: c.CreatedAt, reactions: c.Reactions})
 	}
 	for _, r := range pr.Reviews {
-		if strings.TrimSpace(r.Body) == "" || r.State == "PENDING" {
+		if !hasConversationBody(r) {
 			continue
 		}
 		entries = append(entries, entry{key: r.ID, kind: itemReview, author: r.Author.Login, verb: "reviewed: " + reviewWord(r.State), body: r.Body, at: r.SubmittedAt})

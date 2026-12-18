@@ -414,8 +414,8 @@ func (m *Model) currentItem() (detailItem, bool) {
 func (m *Model) itemAction(pr model.PR, a keymap.Action) tea.Cmd {
 	it, ok := m.currentItem()
 	if !ok {
-		return m.status.SetMessage(fmt.Sprintf("select a thread or a comment with %s and %s in the detail pane",
-			m.keyText(keymap.ActNextSection), m.keyText(keymap.ActPrevSection)))
+		return m.status.SetMessage("open the Discussions tab with " + m.keyText(keymap.ActNextTab) + " or " +
+			m.keyText(keymap.ActPrevTab))
 	}
 	var thread *model.Thread
 	if it.kind == itemThread {
