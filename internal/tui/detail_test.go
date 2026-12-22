@@ -1443,6 +1443,69 @@ func TestCurrentItemOutsideDiscussions(t *testing.T) {
 	}
 }
 
+func TestDetailPreloadFinderRefresh(t *testing.T) {
+	a := testPR("A", "acme/api", 1, "First", "alice")
+	b := testPR("B", "acme/api", 2, "Second", "bob")
+	c := testPR("C", "acme/api", 3, "Third", "carol")
+	x := testPR("X", "acme/api", 4, "Older", "dan")
+	det := &fakeDetailer{prs: map[string]model.PR{"A": a, "B": b, "C": c, "X": x}}
+	m := newPolledModel(t, det, detailSnapshot())
+	m.list.setSnapshot(detailSnapshot(a, b, c))
+	batch := m.syncDetail()().(tea.BatchMsg)
+	m.handleFinderPick(finderEntry{pr: x})
+	poll(m, refreshedSnapshot(time.Minute, a, b, c))
+	_, next := m.Update(batch[0]())
+	if m.detail.running["X"] == nil || next == nil {
+		t.Fatalf("finder lost priority, pending %v", m.detail.order)
+	}
+	poll(m, refreshedSnapshot(2*time.Minute, a, b, c))
+	run(m, next)
+	run(m, batch[1])
+	if strings.Join(det.calls, "") != "AXCB" || m.Focus() != FocusDetail || !strings.Contains(detailText(m), "Older") {
+		t.Fatalf("calls %v, focus %v, detail %q", det.calls, m.Focus(), detailText(m))
+	}
+}
+
+func TestDetailPreloadStaleFailure(t *testing.T) {
+	for _, change := range []string{"timestamp", "queue"} {
+		t.Run(change, func(t *testing.T) {
+			a := testPR("A", "acme/api", 1, "First", "alice")
+			det := &fakeDetailer{prs: map[string]model.PR{"A": a}}
+			m := newPolledModel(t, det, detailSnapshot(a))
+			press(m, "j", "j")
+			if change == "timestamp" {
+				a.UpdatedAt = a.UpdatedAt.Add(time.Minute)
+			} else {
+				a.IsInMergeQueue = !a.IsInMergeQueue
+			}
+			det.setErr("A", errors.New("offline"))
+			m.list.setSnapshot(refreshedSnapshot(time.Minute, a))
+			cmd := m.syncDetail()
+			if _, ok := m.detail.entry(); ok || !strings.Contains(detailText(m), "Loading") {
+				t.Fatal("stale detail available during reload")
+			}
+			run(m, cmd)
+			if _, ok := m.detail.entry(); ok || !strings.Contains(detailText(m), "offline") {
+				t.Fatalf("detail after failure %q", detailText(m))
+			}
+		})
+	}
+}
+
+func TestDetailPreloadRemovedShown(t *testing.T) {
+	a := testPR("A", "acme/api", 1, "First", "alice")
+	b := testPR("B", "acme/api", 2, "Second", "bob")
+	det := &fakeDetailer{prs: map[string]model.PR{"A": a, "B": b}}
+	m := newPolledModel(t, det, detailSnapshot(a, b))
+	press(m, "j", "j", "k", "k")
+	a.Title = "Merged first"
+	det.prs["A"] = a
+	poll(m, changedSnapshot([]string{"A", "B"}))
+	if strings.Join(det.calls, "") != "ABA" || !strings.Contains(detailText(m), a.Title) {
+		t.Fatalf("calls %v, detail %q", det.calls, detailText(m))
+	}
+}
+
 func TestDetailPreloadPriority(t *testing.T) {
 	det := &fakeDetailer{prs: map[string]model.PR{}}
 	var prs []model.PR
