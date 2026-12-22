@@ -409,28 +409,45 @@ func (m *Model) currentItem() (detailItem, bool) {
 	return d.items[d.cur], true
 }
 
+func (m *Model) discussionHint() string {
+	// Each step needs a real binding before we can suggest the sequence.
+	boundKey := func(actions ...keymap.Action) string {
+		for _, action := range actions {
+			if keys := m.keys.Keymap().KeysFor(action); len(keys) > 0 {
+				return keys[0]
+			}
+		}
+		return ""
+	}
+	var keys []string
+	if m.focus == FocusList {
+		keys = append(keys, boundKey(keymap.ActNextTab, keymap.ActFocusRight, keymap.ActFocusNext, keymap.ActFocusPrev))
+	}
+	hint := "open Discussions"
+	switch m.detail.tab {
+	case tabOverview:
+		keys = append(keys, boundKey(keymap.ActNextTab))
+	case tabCI:
+		keys = append(keys, boundKey(keymap.ActPrevTab))
+	case tabDiscussions:
+		if len(m.detail.items) == 0 {
+			return "No discussion items"
+		}
+		hint = "select a discussion item"
+		keys = append(keys, boundKey(keymap.ActNextItem, keymap.ActPrevItem))
+	}
+	if slices.Contains(keys, "") {
+		return hint
+	}
+	return hint + " with " + strings.Join(keys, " then ")
+}
+
 // itemAction runs reply, quote reply, reaction, or resolve on the current
 // detail item.
 func (m *Model) itemAction(pr model.PR, a keymap.Action) tea.Cmd {
 	it, ok := m.currentItem()
 	if !ok {
-		var keys []string
-		if m.focus == FocusList {
-			keys = append(keys, m.keyText(keymap.ActNextTab))
-		}
-		switch m.detail.tab {
-		case tabOverview:
-			keys = append(keys, m.keyText(keymap.ActNextTab))
-		case tabCI:
-			keys = append(keys, m.keyText(keymap.ActPrevTab))
-		case tabDiscussions:
-			if len(m.detail.items) == 0 {
-				return m.status.SetMessage("No discussion items")
-			}
-			keys = append(keys, m.keyText(keymap.ActNextItem))
-			return m.status.SetMessage("select a discussion item with " + strings.Join(keys, " then "))
-		}
-		return m.status.SetMessage("open Discussions with " + strings.Join(keys, " then "))
+		return m.status.SetMessage(m.discussionHint())
 	}
 	var thread *model.Thread
 	if it.kind == itemThread {

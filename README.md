@@ -323,7 +323,7 @@ The detail pane folds each thread, PR comment, and review to one line:
 - `Threads (100 of 134)` means that argus loaded only the first 100 threads.
 - `›` marks the current item. `J` and `K` select items without wrapping. When a scroll moves the current item off the screen, the item at the top of the screen becomes current.
 
-`c`, `r`, and a quote reply show the Discussions tab. With no current item, item actions show the configured keys for opening Discussions or selecting an item. Empty Discussions have no target.
+`c`, `r`, and a quote reply show the Discussions tab. With no current item, item actions show the configured keys for opening Discussions or selecting an item. If only one item key is bound, the hint uses it. If a required step has no binding, the hint omits the key sequence. Empty Discussions show “No discussion items”.
 A reply opens a text box under the last comment of the thread, so the thread stays on the screen. A PR comment (`c`) and a quote reply of a PR comment or a review open the box at the end of the Conversation list. The pane scrolls so the box stays on the screen. If the detail of the PR is not loaded, the box opens as a dialog.
 While the box is open and the detail pane has the focus, all keys go to the box. `esc` closes it. An open box with text stays open: `r` or `c` on another item shows "send or close the open reply first".
 
