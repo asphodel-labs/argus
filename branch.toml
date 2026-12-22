@@ -1,0 +1,8 @@
+format = 1
+name = "cm/panenav-02"
+author = "CM"
+created = "2026-12-22T22:55:08Z"
+base = "ae3a78ceb691a7089ed34bbcd03842a26107ead6"
+status = "open"
+head = "ae3a78ceb691a7089ed34bbcd03842a26107ead6"
+external_id = "panenav#02"
