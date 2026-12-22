@@ -710,3 +710,99 @@ func TestPollerChangedSnapshotRunsNotifier(t *testing.T) {
 		t.Fatal("the model does not hold the single-PR snapshot")
 	}
 }
+
+func TestOverviewChangesNavigation(t *testing.T) {
+	a, det := overviewFixture()
+	b := testPR("B", "acme/api", 2, "Second", "alice")
+	det.prs["B"] = b
+	m := newDetailModel(t, det, fixedNow, detailSnapshot(a, b))
+	m.Update(tea.WindowSizeMsg{Width: 160, Height: 10})
+	press(m, "j", "j", "enter")
+	d := &m.detail
+	d.layout()
+	last := len(d.lines) - d.height
+	if last <= d.height || m.Focus() != FocusDetail {
+		t.Fatal(overviewLines(m))
+	}
+	for _, step := range []struct {
+		keys []string
+		want int
+	}{
+		{[]string{"ctrl+d"}, d.height / 2}, {[]string{"ctrl+u"}, 0}, {[]string{"pgdown"}, d.height}, {[]string{"pgup"}, 0}, {[]string{"G"}, last}, {[]string{"g", "g"}, 0},
+	} {
+		press(m, step.keys...)
+		if d.offset != step.want || selectedID(t, m) != "A" || step.want == last && !strings.Contains(detailText(m), "+xxx") {
+			t.Fatalf("%v offset %d: %s", step.keys, d.offset, detailText(m))
+		}
+	}
+	press(m, "j")
+	if selectedID(t, m) != "B" || m.Focus() != FocusDetail {
+		t.Fatal("j did not select B")
+	}
+	press(m, "k")
+	if selectedID(t, m) != "A" || len(det.requests) != 1 {
+		t.Fatal(det.requests)
+	}
+	for _, tab := range []detailTab{tabDiscussions, tabCI} {
+		press(m, "l")
+		got := overviewLines(m)
+		e := d.cache["A"]
+		e.pr.ChangeTotals = nil
+		d.cache["A"] = e
+		d.dirty = true
+		if d.tab != tab || got != overviewLines(m) || strings.Contains(got, "Changes") {
+			t.Fatal(got)
+		}
+		e.pr.ChangeTotals = a.ChangeTotals
+		d.cache["A"] = e
+	}
+}
+
+func TestOverviewChangesQueue(t *testing.T) {
+	a, det := overviewFixture()
+	b := testPR("B", "acme/api", 2, "Second", "alice")
+	b.ChangeTotals = a.ChangeTotals
+	det.prs["B"] = b
+	det.files[2] = []model.ChangedFile{{Filename: "second.go"}}
+	m := newDetailModel(t, det, fixedNow, detailSnapshot(a, b))
+	_, first := m.Update(m.openPR(a)())
+	_, second := m.Update(m.openPR(b)())
+	if len(m.detail.running) != 2 || m.syncDetail() != nil {
+		t.Fatal("files did not retain both queue slots")
+	}
+	run(m, second)
+	run(m, first)
+	if got := overviewLines(m); !strings.Contains(got, "second.go") || strings.Contains(got, "file.go") {
+		t.Fatal(got)
+	}
+	run(m, m.openPR(a))
+	m.Update(tea.WindowSizeMsg{Width: 125, Height: 30})
+	run(m, m.syncDetail())
+	if got := overviewLines(m); !strings.Contains(got, "file.go") || len(det.requests) != 2 || det.callCount() != 2 {
+		t.Fatal(got, det.requests)
+	}
+	for _, force := range []bool{false, true} {
+		_, pending := m.Update(m.refreshDetail("A")())
+		stale := pending()
+		if force {
+			run(m, m.refreshDetail("A"))
+		} else {
+			a.UpdatedAt = a.UpdatedAt.Add(time.Minute)
+			det.prs["A"] = a
+			m.list.setSnapshot(detailSnapshot(a, b))
+			run(m, m.syncDetail())
+		}
+		_, next := m.Update(stale)
+		if next == nil || m.detail.cache["A"].changes != nil {
+			t.Fatal("accepted obsolete files")
+		}
+		det.files[1] = []model.ChangedFile{{Filename: "fresh.go"}}
+		run(m, next)
+		if got := overviewLines(m); !strings.Contains(got, "fresh.go") || !m.detail.cache["A"].summary.matches(a) {
+			t.Fatal(got)
+		}
+	}
+	if len(det.requests) != 6 || det.callCount() != 6 {
+		t.Fatal(det.requests, det.calls)
+	}
+}

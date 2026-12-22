@@ -1523,3 +1523,117 @@ func TestDetailPreloadFailure(t *testing.T) {
 		t.Fatalf("retry calls %v", det.calls)
 	}
 }
+
+func (f *fakeDetailer) PRFiles(context.Context, model.Repo, int) ([]model.ChangedFile, error) {
+	return nil, nil
+}
+
+type changesDetailer struct {
+	*fakeDetailer
+	files    map[int][]model.ChangedFile
+	requests []int
+	err      error
+}
+
+func (f *changesDetailer) PRFiles(_ context.Context, _ model.Repo, n int) ([]model.ChangedFile, error) {
+	f.requests = append(f.requests, n)
+	return f.files[n], f.err
+}
+
+func overviewFixture() (model.PR, *changesDetailer) {
+	pr := testPR("A", "acme/api", 1, "First", "alice")
+	pr.Body = "Existing description"
+	pr.ChangeTotals = &model.ChangeTotals{ChangedFiles: new(1), Additions: new(1), Deletions: new(1)}
+	file := model.ChangedFile{Filename: "file.go", Additions: new(1), Deletions: new(1), Patch: "@@ -1,2 +1,2 @@\n context\n-old\n+" + strings.Repeat("x", 39)}
+	return pr, &changesDetailer{fakeDetailer: &fakeDetailer{prs: map[string]model.PR{"A": pr}}, files: map[int][]model.ChangedFile{1: {file}}}
+}
+
+func overviewLines(m *Model) string {
+	m.detail.layout()
+	return ansi.Strip(strings.Join(m.detail.lines, "\n"))
+}
+
+func TestOverviewChangesSize(t *testing.T) {
+	pr, det := overviewFixture()
+	m := newDetailModel(t, det, fixedNow, detailSnapshot(pr))
+	run(m, m.openPR(pr))
+	d := &m.detail
+	for _, s := range []struct {
+		width, height int
+		diff          bool
+	}{
+		{40, 2, true}, {39, 2, false}, {40, 2, true}, {39, 2, false}, {39, 3, true}, {39, 2, false}, {39, 3, true}, {39, 60, true},
+	} {
+		d.offset = 1000
+		d.setSize(s.width, s.height+1)
+		got := overviewLines(m)
+		_, body, ok := strings.Cut(got, "Changes\n")
+		if !ok || !strings.Contains(got, "Existing description") || d.offset > max(0, len(d.lines)-d.height) {
+			t.Fatalf("%v offset %d: %s", s, d.offset, got)
+		}
+		if s.diff {
+			if !strings.HasPrefix(body, "--- a/file.go\n+++ b/file.go\n@@ -1,2 +1,2 @@\n context\n-old\n+") || strings.ReplaceAll(strings.Split(body, "-old\n")[1], "\n", "") != "+"+strings.Repeat("x", 39) {
+				t.Fatalf("%v: %s", s, body)
+			}
+		} else if strings.Contains(body, "@@") || !strings.Contains(body, "file.go  +1 -1") || !strings.Contains(body, "PR totals") {
+			t.Fatalf("%v: %s", s, body)
+		}
+	}
+	if len(det.requests) != 1 || det.callCount() != 1 {
+		t.Fatal(det.requests)
+	}
+}
+
+func TestOverviewChangesFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		file model.ChangedFile
+		want string
+	}{
+		{"binary", model.ChangedFile{Binary: true, Additions: new(0), Deletions: new(3)}, "asset (binary)  +0 -3"},
+		{"missing", model.ChangedFile{Additions: new(5)}, "asset  +5 -unavailable"},
+		{"truncated context", model.ChangedFile{Patch: "@@ -1,2 +1,2 @@\n-old\n+new"}, "Incomplete patch"},
+		{"missing hunk", model.ChangedFile{Patch: "@@ -1 +1 @@\n-old\n+new", Additions: new(2)}, "Incomplete patch"},
+		{"total mismatch", model.ChangedFile{Patch: "@@ -0,0 +1 @@\n+new"}, "Incomplete patches"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pr, det := overviewFixture()
+			tc.file.Filename = "asset"
+			det.files[1] = []model.ChangedFile{tc.file}
+			m := newDetailModel(t, det, fixedNow, detailSnapshot(pr))
+			run(m, m.openPR(pr))
+			got := overviewLines(m)
+			if !strings.Contains(got, tc.want) || !strings.Contains(got, "PR totals") || strings.Contains(got, "@@") || strings.Contains(got, "(binary)") != tc.file.Binary {
+				t.Fatal(got)
+			}
+		})
+	}
+}
+
+func TestOverviewChangesStates(t *testing.T) {
+	pr, det := overviewFixture()
+	pr.ChangeTotals = &model.ChangeTotals{ChangedFiles: new(5), Additions: new(45)}
+	det.prs["A"] = pr
+	m := newDetailModel(t, det, fixedNow, detailSnapshot(pr))
+	_, load := m.Update(m.openPR(pr)())
+	if got := overviewLines(m); !strings.Contains(got, "Loading changes") || !strings.Contains(got, "Existing description") {
+		t.Fatal(got)
+	}
+	run(m, load)
+	if got := overviewLines(m); !strings.Contains(got, "Partial file list") || !strings.Contains(got, "files 5, additions 45, deletions unavailable") || !strings.Contains(got, "file.go  +1 -1") || strings.Contains(got, "@@") {
+		t.Fatal(got)
+	}
+	det.files[1] = nil
+	det.err = errors.New("offline")
+	run(m, m.refreshDetail("A"))
+	if got := overviewLines(m); !strings.Contains(got, "Cannot load changes") || !strings.Contains(got, "Existing description") {
+		t.Fatal(got)
+	}
+	det.err = nil
+	pr.ChangeTotals = &model.ChangeTotals{ChangedFiles: new(0)}
+	det.prs["A"] = pr
+	run(m, m.refreshDetail("A"))
+	if got := overviewLines(m); !strings.Contains(got, "No changes.") || !strings.Contains(got, "Existing description") {
+		t.Fatal(got)
+	}
+}

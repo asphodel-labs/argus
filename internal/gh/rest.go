@@ -267,3 +267,53 @@ func pollInterval(h http.Header) time.Duration {
 	}
 	return time.Duration(s) * time.Second
 }
+
+// PRFiles retains earlier pages if a later request fails.
+func (c *Client) PRFiles(ctx context.Context, repo model.Repo, number int) ([]model.ChangedFile, error) {
+	path := fmt.Sprintf("repos/%s/pulls/%d/files?per_page=100", repo.FullName(), number)
+	var files []model.ChangedFile
+	for page := 1; ; {
+		resp, err := c.rest.RequestWithContext(ctx, http.MethodGet, path+"&page="+strconv.Itoa(page), nil)
+		if err != nil {
+			return files, fmt.Errorf("PR files: %w", err)
+		}
+		var batch []model.ChangedFile
+		err = json.NewDecoder(resp.Body).Decode(&batch)
+		resp.Body.Close()
+		if err != nil {
+			return files, fmt.Errorf("decode PR files: %w", err)
+		}
+		for i := range batch {
+			f := &batch[i]
+			if strings.HasPrefix(f.Patch, "Binary files ") && strings.HasSuffix(strings.TrimSpace(f.Patch), " differ") || strings.HasPrefix(f.Patch, "GIT binary patch") {
+				f.Binary = true
+			}
+		}
+		files = append(files, batch...)
+		next, err := nextFilesPage(resp.Header, page)
+		if err != nil || next == 0 {
+			return files, err
+		}
+		page = next
+	}
+}
+
+func nextFilesPage(header http.Header, page int) (int, error) {
+	for _, value := range header.Values("Link") {
+		for link := range strings.SplitSeq(value, ",") {
+			target, attrs, _ := strings.Cut(link, ">")
+			if !strings.Contains(attrs, `rel="next"`) {
+				continue
+			}
+			u, err := url.Parse(strings.TrimPrefix(strings.TrimSpace(target), "<"))
+			if err == nil {
+				n, err := strconv.Atoi(u.Query().Get("page"))
+				if err == nil && n > page {
+					return n, nil
+				}
+			}
+			return 0, errors.New("invalid PR files pagination")
+		}
+	}
+	return 0, nil
+}

@@ -3,10 +3,12 @@ package tui
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/glamour/v2"
@@ -20,6 +22,7 @@ import (
 
 // Detailer loads the detail of one PR. gh.Client implements it.
 type Detailer interface {
+	PRFiles(context.Context, model.Repo, int) ([]model.ChangedFile, error)
 	PRDetail(ctx context.Context, owner, repo string, n int) (model.PR, error)
 }
 
@@ -39,6 +42,7 @@ type detailSummary struct {
 
 // detailEntry is one cached detail.
 type detailEntry struct {
+	changes *filesLoadedMsg
 	summary detailSummary
 	pr      model.PR
 	at      time.Time
@@ -134,7 +138,7 @@ func newDetailPane(me string, now func() time.Time, st Styles) detailPane {
 }
 
 func (d *detailPane) setSize(width, height int) {
-	if width != d.width {
+	if width != d.width || max(height-1, 1) != d.height {
 		d.dirty = true
 	}
 	d.width, d.height = max(width, 1), max(height-1, 1)
@@ -235,6 +239,9 @@ func (m *Model) syncDetail() tea.Cmd {
 	seen := make(map[string]bool)
 	for _, id := range snap.Changed {
 		delete(d.cache, id)
+		if id == d.sel.ID {
+			d.dirty = true
+		}
 	}
 	for _, section := range snap.Sections {
 		for _, pr := range section.PRs {
@@ -331,7 +338,6 @@ func (m *Model) startDetails() tea.Cmd {
 func (m *Model) detailLoaded(msg detailLoadedMsg) tea.Cmd {
 	d := &m.detail
 	summary := d.running[msg.id]
-	delete(d.running, msg.id)
 	if summary != nil {
 		if msg.err != nil {
 			d.errs[msg.id] = msg.err
@@ -342,6 +348,33 @@ func (m *Model) detailLoaded(msg detailLoadedMsg) tea.Cmd {
 			d.dirty = true
 		}
 	}
+	if summary != nil && msg.err == nil && msg.pr.ChangeTotals != nil {
+		ctx, det := m.ctx, m.detailer
+		return func() tea.Msg {
+			files, err := det.PRFiles(ctx, msg.pr.Repo, msg.pr.Number)
+			return filesLoadedMsg{id: msg.id, files: files, err: err}
+		}
+	}
+	delete(d.running, msg.id)
+	return m.startDetails()
+}
+
+type filesLoadedMsg struct {
+	id    string
+	files []model.ChangedFile
+	err   error
+}
+
+func (m *Model) filesLoaded(msg filesLoadedMsg) tea.Cmd {
+	d := &m.detail
+	if e, ok := d.cache[msg.id]; ok && d.running[msg.id] != nil {
+		e.changes = &msg
+		d.cache[msg.id] = e
+		if d.sel.ID == msg.id {
+			d.dirty = true
+		}
+	}
+	delete(d.running, msg.id)
 	return m.startDetails()
 }
 
@@ -624,6 +657,9 @@ func (b *detailBuilder) build(pr model.PR) {
 		b.checks(pr)
 	default:
 		b.overview(pr)
+		if pr.ChangeTotals != nil {
+			b.changes(*pr.ChangeTotals, b.d.cache[pr.ID].changes)
+		}
 	}
 }
 
@@ -1029,4 +1065,148 @@ func reactionEmoji(content string) string {
 	default:
 		return strings.ToLower(content)
 	}
+}
+
+func countMismatch(reported *int, actual int) bool {
+	return reported != nil && *reported != actual
+}
+
+func changeCount(n *int, prefix string) string {
+	if n == nil {
+		return prefix + "unavailable"
+	}
+	return prefix + strconv.Itoa(*n)
+}
+
+func (b *detailBuilder) changes(t model.ChangeTotals, result *filesLoadedMsg) {
+	b.add("", b.d.styles.Title.Render("Changes"))
+	if result == nil {
+		b.wrap("Loading changes…", 0)
+		return
+	}
+	files := result.files
+	partial := countMismatch(t.ChangedFiles, len(files))
+	switch {
+	case result.err != nil:
+		b.wrap("Cannot load changes.", 0)
+	case !partial && len(files) == 0 && !countMismatch(t.Additions, 0) && !countMismatch(t.Deletions, 0):
+		b.add("No changes.")
+		return
+	case !partial:
+		reason := b.diff(t, files)
+		if reason == "" {
+			return
+		}
+		b.wrap(reason, 0)
+	}
+	if partial || result.err != nil && len(files) > 0 {
+		b.wrap("Partial file list.", 0)
+	}
+	b.wrap(fmt.Sprintf("PR totals: files %s, additions %s, deletions %s", changeCount(t.ChangedFiles, ""), changeCount(t.Additions, ""), changeCount(t.Deletions, "")), 0)
+	for _, f := range files {
+		name := cleanDiffLine(f.Filename)
+		if f.Binary {
+			name += " (binary)"
+		}
+		b.add(ansi.Hardwrap(name+"  "+changeCount(f.Additions, "+")+" "+changeCount(f.Deletions, "-"), b.width, true))
+	}
+}
+
+func cleanDiffLine(line string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return '�'
+		}
+		return r
+	}, strings.ReplaceAll(strings.TrimSuffix(line, "\r"), "\t", "    "))
+}
+
+// diff commits only a complete diff that fits the content viewport.
+func (b *detailBuilder) diff(t model.ChangeTotals, files []model.ChangedFile) string {
+	var rows []string
+	var added, deleted int
+	limit := 3 * b.d.height
+	for _, f := range files {
+		if f.Binary {
+			return "Binary patch unavailable."
+		}
+		if f.Patch == "" {
+			return "Patch unavailable."
+		}
+		a, d, ok := patchCounts(f.Patch)
+		if !ok || f.Truncated || countMismatch(f.Additions, a) || countMismatch(f.Deletions, d) {
+			return "Incomplete patch."
+		}
+		added += a
+		deleted += d
+		old, newName := "a/"+f.Filename, "b/"+f.Filename
+		if f.PreviousFilename != "" {
+			old = "a/" + f.PreviousFilename
+		}
+		switch f.Status {
+		case "added":
+			old = "/dev/null"
+		case "removed":
+			newName = "/dev/null"
+		}
+		for _, part := range []string{"--- " + old, "+++ " + newName, strings.TrimSuffix(f.Patch, "\n")} {
+			if len(rows) > limit {
+				break
+			}
+			for line := range strings.SplitSeq(part, "\n") {
+				rows = append(rows, strings.Split(ansi.Hardwrap(cleanDiffLine(line), b.width, true), "\n")...)
+				if len(rows) > limit {
+					break
+				}
+			}
+		}
+	}
+	if countMismatch(t.Additions, added) || countMismatch(t.Deletions, deleted) {
+		return "Incomplete patches."
+	}
+	if len(rows) > limit {
+		return "Diff exceeds three screens."
+	}
+	b.add(rows...)
+	return ""
+}
+
+var hunkHeader = regexp.MustCompile(`^@@ -[0-9]+(,[0-9]+)? \+[0-9]+(,[0-9]+)? @@`)
+
+func hunkSize(count string) int {
+	if count == "" {
+		return 1
+	}
+	n, _ := strconv.Atoi(count[1:])
+	return n
+}
+
+func patchCounts(patch string) (added, deleted int, valid bool) {
+	var oldLeft, newLeft int
+	for line := range strings.SplitSeq(strings.TrimSuffix(patch, "\n"), "\n") {
+		switch {
+		case strings.HasPrefix(line, "@@"):
+			match := hunkHeader.FindStringSubmatch(line)
+			if match == nil || oldLeft != 0 || newLeft != 0 {
+				return 0, 0, false
+			}
+			valid = true
+			oldLeft, newLeft = hunkSize(match[1]), hunkSize(match[2])
+		case !valid:
+			return 0, 0, false
+		case strings.HasPrefix(line, "+"):
+			added++
+			newLeft--
+		case strings.HasPrefix(line, "-"):
+			deleted++
+			oldLeft--
+		case strings.HasPrefix(line, " "):
+			oldLeft--
+			newLeft--
+		case line == `\ No newline at end of file`:
+		default:
+			return 0, 0, false
+		}
+	}
+	return added, deleted, valid && oldLeft == 0 && newLeft == 0
 }
