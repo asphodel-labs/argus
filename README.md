@@ -218,10 +218,10 @@ List pane:
 The filter keys `a`, `d`, `b`, `u`, and `L` apply to every section except My PRs.
 The sort key `s` applies to every section.
 The detail pane follows the list cursor. On a section, group, or `load more` row, the pane keeps the last PR.
-The pane shows a loaded detail at once. For a PR with no loaded detail, the pane shows `owner/repo#n  Press enter to load.`
-If the cursor stays on that PR for 1 second, the pane loads it.
-`<Enter>` and `<leader>l` load the detail. A loaded detail stays until the next full refresh.
-A full refresh drops all loaded details and loads the detail of the shown PR again.
+argus preloads details for all PRs, including collapsed sections and newly loaded pages.
+Up to two requests run at once. The PR under the cursor gets the next free slot.
+Cached details appear immediately and survive full refreshes. argus reloads a PR when its update time or merge queue membership changes, after a targeted update such as a CI change, or after a successful local action.
+Use `<Enter>` or `<leader>l` to load a PR or retry a failed request.
 The list marks the PR in the detail pane with `●`.
 
 The list shows the PRs of a GitHub stack (`gh stack`) together, in stack order.

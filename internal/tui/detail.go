@@ -39,8 +39,9 @@ type detailSummary struct {
 
 // detailEntry is one cached detail.
 type detailEntry struct {
-	pr model.PR
-	at time.Time
+	summary detailSummary
+	pr      model.PR
+	at      time.Time
 }
 
 // detailItem is one foldable block of the conversation: a review thread, a
@@ -81,10 +82,10 @@ type detailPane struct {
 	styles Styles
 
 	cache   map[string]detailEntry
-	loading map[string]bool
+	running map[string]*detailSummary
+	pending map[string]model.PR
+	order   []string
 	errs    map[string]error
-	// Summary at the start of the last detail request for each PR.
-	fetchedFor map[string]detailSummary
 
 	sel    model.PR
 	hasSel bool
@@ -126,8 +127,8 @@ func newDetailPane(me string, now func() time.Time, st Styles) detailPane {
 	}
 	return detailPane{
 		me: me, now: now, styles: st,
-		cache: map[string]detailEntry{}, loading: map[string]bool{}, errs: map[string]error{},
-		fetchedFor: map[string]detailSummary{}, folds: map[string]bool{},
+		cache: map[string]detailEntry{}, running: map[string]*detailSummary{}, errs: map[string]error{},
+		pending: map[string]model.PR{}, folds: map[string]bool{},
 		cur: -1, width: 20, height: 1, dirty: true,
 	}
 }
@@ -197,168 +198,151 @@ func (m *Model) stepPR(dir int) tea.Cmd {
 	return nil
 }
 
-// needsFetch reports whether the selected PR needs a PRDetail call. An
-// open (opened true) needs one if the cache has no entry. This includes a
-// PR whose last call failed. Otherwise refresh on a newer summary or
-// a change in queue membership.
-func (d *detailPane) needsFetch(opened bool) bool {
-	id := d.sel.ID
-	if d.loading[id] {
-		return false
-	}
-	if _, cached := d.cache[id]; opened && !cached {
-		return true
-	}
-	last, fetched := d.fetchedFor[id]
-	return fetched && (d.sel.UpdatedAt.After(last.updatedAt) || d.sel.IsInMergeQueue != last.inMergeQueue)
+func summaryOf(pr model.PR) detailSummary {
+	return detailSummary{updatedAt: pr.UpdatedAt, inMergeQueue: pr.IsInMergeQueue}
 }
 
-// loaded stores the result of a PRDetail call.
-func (d *detailPane) loaded(msg detailLoadedMsg) {
-	delete(d.loading, msg.id)
-	if msg.err != nil {
-		d.errs[msg.id] = msg.err
-	} else {
-		delete(d.errs, msg.id)
-		d.cache[msg.id] = detailEntry{pr: msg.pr, at: msg.at}
-	}
-	if d.hasSel && d.sel.ID == msg.id {
-		d.dirty = true
-	}
+func (s detailSummary) matches(pr model.PR) bool {
+	return s.updatedAt.Equal(pr.UpdatedAt) && s.inMergeQueue == pr.IsInMergeQueue
 }
 
-// openPR shows pr in the detail pane and marks its row in the list. It
-// starts a PRDetail call if the cache has no entry. A second open of the
-// shown PR keeps the view and retries a failed call.
+// A nil summary reserves the slot until a superseded call finishes.
+func (d *detailPane) enqueue(pr model.PR, force bool) {
+	id := pr.ID
+	if active, busy := d.running[id]; busy {
+		if !force && active != nil && active.matches(pr) {
+			return
+		}
+		d.running[id] = nil
+	} else if entry, ok := d.cache[id]; !force && ok && entry.summary.matches(pr) {
+		return
+	}
+	delete(d.errs, id)
+	if _, ok := d.pending[id]; !ok {
+		d.order = append(d.order, id)
+	}
+	d.pending[id] = pr
+}
+
+// syncDetail rebuilds pending work in snapshot order, including folded rows.
+func (m *Model) syncDetail() tea.Cmd {
+	d, snap := &m.detail, m.list.snapshot
+	if snap == nil || m.detailer == nil {
+		return nil
+	}
+	clear(d.pending)
+	d.order = d.order[:0]
+	seen := make(map[string]bool)
+	for _, id := range snap.Changed {
+		delete(d.cache, id)
+	}
+	for _, section := range snap.Sections {
+		for _, pr := range section.PRs {
+			if seen[pr.ID] {
+				continue
+			}
+			seen[pr.ID] = true
+			if d.hasSel && d.sel.ID == pr.ID {
+				d.sel = pr
+			}
+			d.enqueue(pr, slices.Contains(snap.Changed, pr.ID))
+		}
+	}
+	for id := range d.running {
+		if !seen[id] {
+			d.running[id] = nil
+		}
+	}
+	for id := range d.errs {
+		if !seen[id] && id != d.sel.ID {
+			delete(d.errs, id)
+		}
+	}
+	for id := range d.cache {
+		if !seen[id] && id != d.sel.ID {
+			delete(d.cache, id)
+		}
+	}
+	return m.startDetails()
+}
+
 func (m *Model) openPR(pr model.PR) tea.Cmd {
 	d := &m.detail
 	d.selectPR(pr)
 	m.list.opened = pr.ID
-	if m.detailer == nil || !d.needsFetch(true) {
+	if m.detailer == nil {
 		return nil
 	}
-	return m.fetchDetail(pr)
+	d.enqueue(pr, false)
+	return m.startDetails()
 }
 
-// autoLoadMsg comes when the auto load delay for the PR with ID id ends.
-type autoLoadMsg struct{ id string }
-
-// followCursor shows the PR under the list cursor in the detail pane when
-// the cursor moves to a new PR. It sends no PRDetail call. For an uncached
-// PR it starts the auto load timer, and the pane shows "Press enter to
-// load." until the timer ends. On a section, group, or footer row the
-// pane keeps the last PR. When the cursor leaves a PR row, the marks of
-// that PR clear.
-func (m *Model) followCursor() tea.Cmd {
+// Non-PR rows leave the last detail visible.
+func (m *Model) followCursor() bool {
 	pr, ok := m.list.Selected()
-	id := ""
+	if pr.ID == m.cursorID {
+		return false
+	}
+	delete(m.list.marks, m.cursorID)
+	m.cursorID = pr.ID
 	if ok {
-		id = pr.ID
+		m.detail.selectPR(pr)
+		m.list.opened = pr.ID
 	}
-	if id == m.cursorID {
-		return nil
-	}
-	if m.cursorID != "" {
-		delete(m.list.marks, m.cursorID)
-	}
-	m.cursorID = id
-	if !ok {
-		return nil
-	}
-	m.detail.selectPR(pr)
-	m.list.opened = pr.ID
-	if m.autoLoadDelay <= 0 || m.detailer == nil || !m.detail.needsFetch(true) {
-		return nil
-	}
-	return tea.Tick(m.autoLoadDelay, func(time.Time) tea.Msg { return autoLoadMsg{id: id} })
+	return ok
 }
 
-// autoLoad loads the PR with ID id if the list cursor is still on it.
-func (m *Model) autoLoad(id string) tea.Cmd {
-	if id != m.cursorID || !m.detail.hasSel || m.detail.sel.ID != id {
-		return nil
+// Reserve slots on the update loop before Bubble Tea runs the commands.
+func (m *Model) startDetails() tea.Cmd {
+	d := &m.detail
+	var cmds []tea.Cmd
+	for len(d.running) < 2 {
+		next := -1
+		for i, id := range d.order {
+			if _, busy := d.running[id]; busy {
+				continue
+			}
+			if next < 0 {
+				next = i
+			}
+			if id == d.sel.ID {
+				next = i
+				break
+			}
+		}
+		if next < 0 {
+			break
+		}
+		id := d.order[next]
+		pr := d.pending[id]
+		d.order = slices.Delete(d.order, next, next+1)
+		delete(d.pending, id)
+		summary := summaryOf(pr)
+		d.running[id] = &summary
+		ctx, det, at := m.ctx, m.detailer, d.now()
+		cmds = append(cmds, func() tea.Msg {
+			p, err := det.PRDetail(ctx, pr.Repo.Owner, pr.Repo.Name, pr.Number)
+			return detailLoadedMsg{id: id, pr: p, err: err, at: at}
+		})
 	}
-	return m.openPR(m.detail.sel)
+	return tea.Batch(cmds...)
 }
 
-// dropCache clears the cached details, the errors, and the summaries of the
-// last calls. It keeps the running calls, so that their results fill the
-// cache. It reports whether the shown PR had a cached detail and no running
-// call.
-func (d *detailPane) dropCache() bool {
-	reload := false
-	if d.hasSel {
-		_, cached := d.cache[d.sel.ID]
-		reload = cached && !d.loading[d.sel.ID]
-	}
-	clear(d.cache)
-	clear(d.errs)
-	clear(d.fetchedFor)
-	d.dirty = true
-	return reload
-}
-
-// dropEntries is dropCache for the PRs with the IDs ids only. It reports
-// whether the shown PR is one of them and had a cached detail and no
-// running call.
-func (d *detailPane) dropEntries(ids []string) bool {
-	reload := false
-	for _, id := range ids {
-		if d.hasSel && d.sel.ID == id {
-			_, cached := d.cache[id]
-			reload = cached && !d.loading[id]
+func (m *Model) detailLoaded(msg detailLoadedMsg) tea.Cmd {
+	d := &m.detail
+	summary := d.running[msg.id]
+	delete(d.running, msg.id)
+	if summary != nil {
+		if msg.err != nil {
+			d.errs[msg.id] = msg.err
+		} else {
+			d.cache[msg.id] = detailEntry{pr: msg.pr, at: msg.at, summary: *summary}
+		}
+		if d.sel.ID == msg.id {
 			d.dirty = true
 		}
-		delete(d.cache, id)
-		delete(d.errs, id)
-		delete(d.fetchedFor, id)
 	}
-	return reload
-}
-
-// reloadShown starts a PRDetail call for the shown PR with its summary from
-// the snapshot. A PR that left the snapshot keeps its last summary.
-func (m *Model) reloadShown() tea.Cmd {
-	if m.detailer == nil || !m.detail.hasSel {
-		return nil
-	}
-	pr, ok := m.list.findPR(m.detail.sel.ID)
-	if !ok {
-		pr = m.detail.sel
-	}
-	m.detail.sel = pr
-	return m.fetchDetail(pr)
-}
-
-// syncDetail gives the opened PR the newest summary from the snapshot. It
-// refreshes the detail when needed. A PR that left the snapshot keeps its last summary.
-func (m *Model) syncDetail() tea.Cmd {
-	d := &m.detail
-	if !d.hasSel {
-		return nil
-	}
-	pr, ok := m.list.findPR(d.sel.ID)
-	if !ok {
-		return nil
-	}
-	d.sel = pr
-	if m.detailer == nil || !d.needsFetch(false) {
-		return nil
-	}
-	return m.fetchDetail(pr)
-}
-
-// fetchDetail starts a PRDetail call for pr.
-func (m *Model) fetchDetail(pr model.PR) tea.Cmd {
-	d := &m.detail
-	id := pr.ID
-	d.loading[id] = true
-	d.fetchedFor[id] = detailSummary{updatedAt: pr.UpdatedAt, inMergeQueue: pr.IsInMergeQueue}
-	ctx, det, at := m.ctx, m.detailer, d.now()
-	return func() tea.Msg {
-		p, err := det.PRDetail(ctx, pr.Repo.Owner, pr.Repo.Name, pr.Number)
-		return detailLoadedMsg{id: id, pr: p, err: err, at: at}
-	}
+	return m.startDetails()
 }
 
 // handleDetailAction runs an action of the focused detail pane. On the
@@ -547,7 +531,9 @@ func (d *detailPane) body() string {
 				st.Muted.Render(ansi.Truncate("Press enter on the PR to retry.", d.width, "…")),
 			}, "\n")
 		}
-		if d.loading[d.sel.ID] {
+		_, running := d.running[d.sel.ID]
+		_, pending := d.pending[d.sel.ID]
+		if running || pending {
 			return st.Muted.Render(ansi.Truncate("Loading "+ref+"…", d.width, "…"))
 		}
 		return st.Muted.Render(ansi.Truncate(ref+"  Press enter to load.", d.width, "…"))
