@@ -5,4 +5,12 @@ created = "2026-12-22T22:55:08Z"
 base = "ae3a78ceb691a7089ed34bbcd03842a26107ead6"
 status = "open"
 head = "ae3a78ceb691a7089ed34bbcd03842a26107ead6"
+ready_head = "79f1095d0d5c06613dfb9f74cf218f875b0ed372"
 external_id = "panenav#02"
+
+[[revisions]]
+n = 1
+head = "79f1095d0d5c06613dfb9f74cf218f875b0ed372"
+base = "ae3a78ceb691a7089ed34bbcd03842a26107ead6"
+time = "2026-12-22T22:57:37Z"
+desc = "cb106ce3d8d89b00"
