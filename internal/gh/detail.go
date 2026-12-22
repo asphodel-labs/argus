@@ -39,6 +39,7 @@ var detailQuery = fmt.Sprintf(`query PRDetail($owner: String!, $repo: String!, $
     pullRequest(number: $number) {
       id
       number
+      changedFiles additions deletions
       title
       url
       state
@@ -239,6 +240,7 @@ func (c checkContextJSON) check() model.Check {
 // ReviewThreads fields hide the summary fields with the same JSON names,
 // so the decoder fills only the detail shape.
 type prDetailJSON struct {
+	model.ChangeTotals
 	prSummaryJSON
 	Body             string `json:"body"`
 	HeadRefName      string `json:"headRefName"`
@@ -364,6 +366,8 @@ func (c *Client) PRDetail(ctx context.Context, owner, repo string, n int) (model
 	d := r.PullRequest
 	pr := d.pr()
 	pr.Body = d.Body
+	totals := d.ChangeTotals
+	pr.ChangeTotals = &totals
 	pr.HeadRef = d.HeadRefName
 	pr.MergeStateStatus = model.MergeStateStatus(d.MergeStateStatus)
 	pr.DeleteBranchOnMerge = r.DeleteBranchOnMerge

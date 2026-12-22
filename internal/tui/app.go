@@ -351,6 +351,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.detail.compose.d.paste(msg.Content)
 			m.detail.showCompose()
 		}
+	case filesLoadedMsg:
+		return m.filesLoaded(msg)
 	case detailLoadedMsg:
 		return m.detailLoaded(msg)
 	case clearMessageMsg:

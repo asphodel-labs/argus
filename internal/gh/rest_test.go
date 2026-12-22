@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strconv"
 	"strings"
@@ -440,5 +441,67 @@ func TestConditionalGetErrors(t *testing.T) {
 				t.Errorf("err = %v, want HTTP %d", err, tt.status)
 			}
 		})
+	}
+}
+
+type changesHandler http.HandlerFunc
+
+func (h changesHandler) RoundTrip(r *http.Request) (*http.Response, error) {
+	w := httptest.NewRecorder()
+	w.Header().Set("Content-Type", "application/json")
+	h(w, r)
+	resp := w.Result()
+	resp.Request = r
+	return resp, nil
+}
+
+func TestOverviewChangesPagination(t *testing.T) {
+	first := fixture(t, "pr_files.json").body
+	fail := false
+	handler := changesHandler(func(w http.ResponseWriter, r *http.Request) {
+		write := func(body string) {
+			t.Helper()
+			if _, err := io.WriteString(w, body); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if r.Method == "POST" {
+			write(`{"data":{"repository":{"pullRequest":{"number":42,"changedFiles":4,"additions":9,"deletions":2}}}}`)
+			return
+		}
+		if r.URL.Path != "/repos/acme/api/pulls/42/files" || r.URL.Query().Get("per_page") != "100" {
+			t.Fatalf("request %v", r.URL)
+		}
+		switch r.URL.Query().Get("page") {
+		case "1":
+			w.Header().Set("Link", `<https://api.github.com/repos/acme/api/pulls/42/files?page=2>; rel="next", <https://api.github.com/repos/acme/api/pulls/42/files?page=2>; rel="last"`)
+			write(first)
+		case "2":
+			if fail {
+				w.WriteHeader(500)
+				return
+			}
+			write(`[{"filename":"missing","additions":3}]`)
+		default:
+			t.Fatalf("unexpected page %v", r.URL)
+		}
+	})
+	c, err := New(api.ClientOptions{Host: "github.com", AuthToken: "test", Transport: handler})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr, err := c.PRDetail(t.Context(), "acme", "api", 42)
+	if err != nil || pr.ChangeTotals == nil || *pr.ChangeTotals.ChangedFiles != 4 || *pr.ChangeTotals.Additions != 9 || *pr.ChangeTotals.Deletions != 2 {
+		t.Fatalf("totals %v err %v", pr.ChangeTotals, err)
+	}
+	repo := model.Repo{Owner: "acme", Name: "api"}
+	files, err := c.PRFiles(t.Context(), repo, 42)
+	if err != nil || len(files) != 3 || files[0].PreviousFilename != "old.go" || files[0].Patch == "" || !files[1].Binary || *files[1].Additions != 0 || files[2].Binary || files[2].Deletions != nil || *files[2].Additions != 3 {
+		t.Fatalf("files %+v err %v", files, err)
+	}
+	fail = true
+	files, err = c.PRFiles(t.Context(), repo, 42)
+	if err == nil || len(files) != 2 {
+		t.Fatalf("partial files %+v err %v", files, err)
 	}
 }

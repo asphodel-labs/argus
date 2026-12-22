@@ -89,11 +89,12 @@ func (r Repo) FullName() string {
 // The detail query also fills Body, Checks, Reviews, Comments, and the
 // merge fields.
 type PR struct {
-	ID     string
-	Repo   Repo
-	Number int
-	Title  string
-	URL    string
+	ChangeTotals *ChangeTotals
+	ID           string
+	Repo         Repo
+	Number       int
+	Title        string
+	URL          string
 	// State is the GitHub PullRequestState: OPEN, CLOSED, or MERGED.
 	State          string
 	Author         Actor
@@ -277,4 +278,20 @@ func (r WorkflowRun) Failed() bool {
 		return true
 	}
 	return false
+}
+
+// ChangeTotals holds PR-wide counts independent of file pagination.
+type ChangeTotals struct {
+	ChangedFiles, Additions, Deletions *int
+}
+
+// ChangedFile preserves absent counts separately from reported zeroes.
+type ChangedFile struct {
+	Filename             string
+	PreviousFilename     string `json:"previous_filename"`
+	Status               string
+	Additions, Deletions *int
+	Patch                string
+	Binary               bool
+	Truncated            bool
 }
