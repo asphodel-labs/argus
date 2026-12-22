@@ -3,9 +3,11 @@ name = "cm/panenav-02"
 author = "CM"
 created = "2026-12-22T22:55:08Z"
 base = "ae3a78ceb691a7089ed34bbcd03842a26107ead6"
-status = "open"
-head = "ae3a78ceb691a7089ed34bbcd03842a26107ead6"
+status = "merged"
+head = "79f1095d0d5c06613dfb9f74cf218f875b0ed372"
 ready_head = "79f1095d0d5c06613dfb9f74cf218f875b0ed372"
+merged_as = "10486e61aa4b3628ab4ef6913337c7905f9223c2"
+merged_by = "CM <cm@localhost>"
 external_id = "panenav#02"
 
 [[revisions]]
