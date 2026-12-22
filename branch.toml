@@ -3,9 +3,11 @@ name = "cm/prpreload-02"
 author = "CM"
 created = "2026-12-22T14:10:03Z"
 base = "d1aad6a77ab27ce3cae42f76a528f7c7e3a413b8"
-status = "open"
-head = "d1aad6a77ab27ce3cae42f76a528f7c7e3a413b8"
+status = "merged"
+head = "801e9c1f06020cd135ba20abbc114cb2410b1662"
 ready_head = "801e9c1f06020cd135ba20abbc114cb2410b1662"
+merged_as = "2f7b8755d8bf5720e4516e3bf44dced91d627868"
+merged_by = "CM <cm@localhost>"
 external_id = "prpreload#02"
 
 [[revisions]]
