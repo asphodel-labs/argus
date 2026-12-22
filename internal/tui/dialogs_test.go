@@ -757,14 +757,13 @@ func TestRerunError(t *testing.T) {
 
 func TestItemActionsNeedCurrentItem(t *testing.T) {
 	env := newActionModel(t, actionPR())
-	// h shows the CI tab: it has no items.
-	env.press("h")
+	env.press("l", "l")
 	if env.m.detail.tab != tabCI {
-		t.Fatalf("tab %v after h, want CI", env.m.detail.tab)
+		t.Fatalf("tab %v after l l, want CI", env.m.detail.tab)
 	}
 	for _, k := range []string{"r", "x", "+"} {
 		env.press(k)
-		if msg := env.m.Status().Message(); msg != "open the Discussions tab with l or h" {
+		if msg := env.m.Status().Message(); msg != "open Discussions with h" {
 			t.Fatalf("%s: message %q", k, msg)
 		}
 	}
@@ -772,7 +771,7 @@ func TestItemActionsNeedCurrentItem(t *testing.T) {
 
 func TestReplyResolveReactOnThreads(t *testing.T) {
 	env := newActionModel(t, actionPR())
-	env.press("l", "j", "r")
+	env.press("l", "J", "r")
 	if !strings.Contains(env.dialogText(), "Reply to a.go:3") {
 		t.Fatalf("reply dialog:\n%s", env.dialogText())
 	}
@@ -780,7 +779,7 @@ func TestReplyResolveReactOnThreads(t *testing.T) {
 	env.send(ctrlS)
 	env.press("x")
 	env.press("+", "j", "enter")
-	env.press("j", "x")
+	env.press("J", "x")
 	env.press("+", "1")
 	wantCalls(t, env.gh.Calls(),
 		"ReplyToThread T1 ok",
@@ -796,7 +795,7 @@ func TestReplyResolveReactOnThreads(t *testing.T) {
 
 func TestReactOnCommentAndReview(t *testing.T) {
 	env := newActionModel(t, actionPR())
-	env.press("l", "j", "j", "j")
+	env.press("l", "J", "J", "J")
 	env.press("x")
 	if msg := env.m.Status().Message(); !strings.HasPrefix(msg, "x resolves a review thread") {
 		t.Fatalf("message %q", msg)
@@ -806,7 +805,7 @@ func TestReactOnCommentAndReview(t *testing.T) {
 		t.Fatalf("picker:\n%s", env.dialogText())
 	}
 	env.press("8")
-	env.press("j", "+")
+	env.press("J", "+")
 	if !strings.Contains(env.dialogText(), "React to the review") {
 		t.Fatalf("picker:\n%s", env.dialogText())
 	}
@@ -817,7 +816,7 @@ func TestReactOnCommentAndReview(t *testing.T) {
 func TestReactionErrorKeepsPicker(t *testing.T) {
 	env := newActionModel(t, actionPR())
 	env.gh.setErr("AddReaction", errors.New("nope"))
-	env.press("l", "j", "+", "2")
+	env.press("l", "J", "+", "2")
 	if env.m.Dialogs() != 1 || !strings.Contains(env.dialogText(), "Error: nope") {
 		t.Fatalf("picker after error:\n%s", env.dialogText())
 	}
@@ -1023,11 +1022,11 @@ func TestQuoteReply(t *testing.T) {
 		text  string
 		call  string
 	}{
-		{"r on a PR comment", []string{"j", "j", "j", "r"}, "Quote reply to carol", "@carol\n\n> PR comment\n\n", "AddComment PR_1 @carol\n\n> PR comment\n\nok"},
-		{"r on a review", []string{"j", "j", "j", "j", "r"}, "Quote reply to dave", "@dave\n\n> review body\n\n", "AddComment PR_1 @dave\n\n> review body\n\nok"},
-		{"leader r on a PR comment", []string{"j", "j", "j", "space", "r"}, "Quote reply to carol", "@carol\n\n> PR comment\n\n", "AddComment PR_1 @carol\n\n> PR comment\n\nok"},
-		{"leader r on a thread", []string{"j", "space", "r"}, "Reply to a.go:3", "@bob\n\n> second\n\n", "ReplyToThread T1 @bob\n\n> second\n\nok"},
-		{"r on a thread", []string{"j", "r"}, "Reply to a.go:3", "", "ReplyToThread T1 ok"},
+		{"r on a PR comment", []string{"J", "J", "J", "r"}, "Quote reply to carol", "@carol\n\n> PR comment\n\n", "AddComment PR_1 @carol\n\n> PR comment\n\nok"},
+		{"r on a review", []string{"J", "J", "J", "J", "r"}, "Quote reply to dave", "@dave\n\n> review body\n\n", "AddComment PR_1 @dave\n\n> review body\n\nok"},
+		{"leader r on a PR comment", []string{"J", "J", "J", "space", "r"}, "Quote reply to carol", "@carol\n\n> PR comment\n\n", "AddComment PR_1 @carol\n\n> PR comment\n\nok"},
+		{"leader r on a thread", []string{"J", "space", "r"}, "Reply to a.go:3", "@bob\n\n> second\n\n", "ReplyToThread T1 @bob\n\n> second\n\nok"},
+		{"r on a thread", []string{"J", "r"}, "Reply to a.go:3", "", "ReplyToThread T1 ok"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env := newActionModel(t, actionPR())
@@ -1071,4 +1070,32 @@ func TestThreadRefOutdated(t *testing.T) {
 			t.Errorf("threadRef(%+v) = %q, want %q", tc.th, got, tc.want)
 		}
 	}
+}
+
+func TestScrolledThreadActions(t *testing.T) {
+	env := newActionModel(t, longThreadPR())
+	m := env.m
+	m.Update(tea.WindowSizeMsg{Width: 160, Height: 12})
+	env.press("l", "J")
+	openAll(m)
+	d := &m.detail
+	for i := d.offset; i < d.items[1].line; i++ {
+		env.press("down")
+	}
+	if !strings.HasPrefix(headerLine(t, m, "b.go"), "›▾") {
+		t.Fatal(detailText(m))
+	}
+	env.press("enter")
+	if !strings.HasPrefix(headerLine(t, m, "b.go"), "›▸") {
+		t.Fatal(detailText(m))
+	}
+	env.press("space", "r")
+	if c := d.compose; c == nil || c.key != "B" || !strings.Contains(c.d.value(), "> short") {
+		t.Fatal(env.dialogText())
+	}
+	env.press("esc", "r")
+	env.typeText("ok")
+	env.send(ctrlS)
+	env.press("+", "1", "x")
+	wantCalls(t, env.gh.Calls(), "ReplyToThread B ok", "AddReaction B0 THUMBS_UP", "ResolveThread B")
 }

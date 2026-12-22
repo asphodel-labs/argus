@@ -172,8 +172,8 @@ Global keys:
 | `q` | `quit` | Quit. argus asks first if a dialog has text that you did not send. |
 | `<Tab>` | `focus_next` | Move the focus to the other pane. |
 | `<S-Tab>` | `focus_prev` | Move the focus to the other pane. |
-| `l`, `<Right>` | `next_tab` | Show the next detail tab. After the last tab comes the first tab. |
-| `h`, `<Left>` | `prev_tab` | Show the previous detail tab. Before the first tab comes the last tab. |
+| `l`, `<Right>` | `next_tab` | Focus the current detail tab, then advance through Overview → Discussions → CI. Stop at CI. |
+| `h`, `<Left>` | `prev_tab` | Show the previous tab. From Overview return to the list. In the list do nothing. |
 | `]` | `next_pr` | Move the list cursor to the next PR and load it at once. |
 | `[` | `prev_pr` | Move the list cursor to the previous PR and load it at once. |
 
@@ -258,13 +258,14 @@ The detail pane has three tabs. The tab bar on the first line shows `Overview  D
 - Discussions: the review threads and the conversation. N is the number of threads, PR comments, and reviews with a body.
 - CI: the checks. N is the number of checks.
 
-The tab stays when you open another PR. A tab switch shows the top of the tab.
-A tab switch also moves the focus: Discussions focuses the detail pane, and Overview and CI focus the list pane.
+The tab stays when you open another PR. Entering detail preserves scroll. Switching tabs keeps detail focused and starts at the top, bringing the current discussion header into view on Discussions.
 
 | Key | Action | Description |
 |---|---|---|
-| `j`, `<Down>` | `down` | On Discussions: move to the next thread, comment, or review. On the other tabs: move the list cursor down. |
-| `k`, `<Up>` | `up` | On Discussions: move to the previous thread, comment, or review. On the other tabs: move the list cursor up. |
+| `j`, `<Down>` | `down` | Scroll down one rendered line. |
+| `k`, `<Up>` | `up` | Scroll up one rendered line. |
+| `J` | `next_item` | Show the next thread, comment or review in focused Discussions. |
+| `K` | `prev_item` | Show the previous item in focused Discussions. |
 | `gg`, `<Home>` | `top` | Scroll to the top. |
 | `G`, `<End>` | `bottom` | Scroll to the bottom. |
 | `<C-d>` | `half_page_down` | Scroll a half page down. |
@@ -320,9 +321,9 @@ The detail pane folds each thread, PR comment, and review to one line:
 - Unresolved threads come first, then resolved threads.
 - An open thread shows the last 4 lines of its diff hunk, then its comments.
 - `Threads (100 of 134)` means that argus loaded only the first 100 threads.
-- `›` marks the current item. `j` and `k` move it. When a scroll moves the current item off the screen, the item at the top of the screen becomes current.
+- `›` marks the current item. `J` and `K` select items without wrapping. When a scroll moves the current item off the screen, the item at the top of the screen becomes current.
 
-`c`, `r`, and a quote reply show the Discussions tab. With no current item, `r`, `+`, and `x` show "open the Discussions tab with l or h".
+`c`, `r`, and a quote reply show the Discussions tab. With no current item, item actions show the configured keys for opening Discussions or selecting an item. Empty Discussions have no target.
 A reply opens a text box under the last comment of the thread, so the thread stays on the screen. A PR comment (`c`) and a quote reply of a PR comment or a review open the box at the end of the Conversation list. The pane scrolls so the box stays on the screen. If the detail of the PR is not loaded, the box opens as a dialog.
 While the box is open and the detail pane has the focus, all keys go to the box. `esc` closes it. An open box with text stays open: `r` or `c` on another item shows "send or close the open reply first".
 

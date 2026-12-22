@@ -197,7 +197,7 @@ func TestBindings(t *testing.T) {
 	for _, b := range []Binding{
 		{"j", ActDown}, {"<Down>", ActDown}, {"gg", ActTop}, {"<C-d>", ActHalfPageDown},
 		{"<S-Tab>", ActFocusPrev}, {"<leader>U", ActUpdateBranch}, {"za", ActToggleFold},
-		{"<PageDown>", ActPageDown}, {"l", ActNextTab}, {"<Right>", ActNextTab}, {"h", ActPrevTab},
+		{"J", ActNextItem}, {"K", ActPrevItem}, {"<PageDown>", ActPageDown}, {"l", ActNextTab}, {"<Right>", ActNextTab}, {"h", ActPrevTab},
 		{"<Left>", ActPrevTab}, {"]", ActNextPR}, {"[", ActPrevPR}, {"}", ActNextSection}, {"{", ActPrevSection},
 	} {
 		if !slices.Contains(got, b) {

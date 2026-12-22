@@ -414,8 +414,23 @@ func (m *Model) currentItem() (detailItem, bool) {
 func (m *Model) itemAction(pr model.PR, a keymap.Action) tea.Cmd {
 	it, ok := m.currentItem()
 	if !ok {
-		return m.status.SetMessage("open the Discussions tab with " + m.keyText(keymap.ActNextTab) + " or " +
-			m.keyText(keymap.ActPrevTab))
+		var keys []string
+		if m.focus == FocusList {
+			keys = append(keys, m.keyText(keymap.ActNextTab))
+		}
+		switch m.detail.tab {
+		case tabOverview:
+			keys = append(keys, m.keyText(keymap.ActNextTab))
+		case tabCI:
+			keys = append(keys, m.keyText(keymap.ActPrevTab))
+		case tabDiscussions:
+			if len(m.detail.items) == 0 {
+				return m.status.SetMessage("No discussion items")
+			}
+			keys = append(keys, m.keyText(keymap.ActNextItem))
+			return m.status.SetMessage("select a discussion item with " + strings.Join(keys, " then "))
+		}
+		return m.status.SetMessage("open Discussions with " + strings.Join(keys, " then "))
 	}
 	var thread *model.Thread
 	if it.kind == itemThread {

@@ -170,8 +170,6 @@ func TestFocusSwitch(t *testing.T) {
 
 func TestFocusKeys(t *testing.T) {
 	m := mustNew(t, Options{Styles: testStyles(t)})
-	// A tab switch sets the focus: Discussions focuses the detail pane,
-	// Overview and CI focus the list pane. The tabs wrap around.
 	steps := []struct {
 		key  string
 		want Focus
@@ -179,18 +177,19 @@ func TestFocusKeys(t *testing.T) {
 	}{
 		{"tab", FocusDetail, tabOverview},
 		{"tab", FocusList, tabOverview},
-		{"l", FocusDetail, tabDiscussions},
-		{"l", FocusList, tabCI},
-		{"l", FocusList, tabOverview},
-		{"h", FocusList, tabCI},
-		{"h", FocusDetail, tabDiscussions},
-		{"h", FocusList, tabOverview},
-		{"tab", FocusDetail, tabOverview},
-		{"right", FocusDetail, tabDiscussions},
-		{"right", FocusList, tabCI},
-		{"left", FocusDetail, tabDiscussions},
 		{"left", FocusList, tabOverview},
-		{"left", FocusList, tabCI},
+		{"l", FocusDetail, tabOverview},
+		{"l", FocusDetail, tabDiscussions},
+		{"l", FocusDetail, tabCI},
+		{"right", FocusDetail, tabCI},
+		{"shift+tab", FocusList, tabCI},
+		{"h", FocusList, tabCI},
+		{"right", FocusDetail, tabCI},
+		{"h", FocusDetail, tabDiscussions},
+		{"left", FocusDetail, tabOverview},
+		{"right", FocusDetail, tabDiscussions},
+		{"h", FocusDetail, tabOverview},
+		{"left", FocusList, tabOverview},
 	}
 	for i, s := range steps {
 		m.Update(key(s.key))
@@ -736,11 +735,11 @@ func TestOverviewChangesNavigation(t *testing.T) {
 		}
 	}
 	press(m, "j")
-	if selectedID(t, m) != "B" || m.Focus() != FocusDetail {
-		t.Fatal("j did not select B")
+	if selectedID(t, m) != "A" || d.offset != 1 || m.Focus() != FocusDetail {
+		t.Fatal("j did not scroll Overview")
 	}
 	press(m, "k")
-	if selectedID(t, m) != "A" || len(det.requests) != 1 {
+	if selectedID(t, m) != "A" || d.offset != 0 || len(det.requests) != 1 {
 		t.Fatal(det.requests)
 	}
 	for _, tab := range []detailTab{tabDiscussions, tabCI} {
@@ -804,5 +803,190 @@ func TestOverviewChangesQueue(t *testing.T) {
 	}
 	if len(det.requests) != 6 || det.callCount() != 6 {
 		t.Fatal(det.requests, det.calls)
+	}
+}
+
+func TestPaneNavigationWorkflow(t *testing.T) {
+	a, det := overviewFixture()
+	p := reviewPR()
+	p.ChangeTotals = a.ChangeTotals
+	det.files[p.Number] = det.files[a.Number]
+	det.prs[p.ID] = p
+	next := testPR("B", "acme/api", 8, "Next", "alice")
+	m := newDetailModel(t, det, fixedNow, detailSnapshot(a, p, next))
+	det.prs[next.ID] = next
+	reviewer := &fakeReviewer{}
+	env := &actionEnv{m: m, gh: &fakeGitHub{}}
+	m.github, m.reviewer = env.gh, reviewer
+	m.Update(tea.WindowSizeMsg{Width: 160, Height: 12})
+	env.press("j", "down", "j", "right", "G")
+	if selectedID(t, m) != p.ID || !strings.Contains(detailText(m), "+xxx") {
+		t.Fatal(detailText(m))
+	}
+	env.press("v")
+	wantCalls(t, reviewer.Calls(), `Prepare PR_1 abc123 main "PR body"`, "Open PR_1 mb1")
+	if !strings.Contains(env.dialogText(), "Approve acme/api#7?") {
+		t.Fatal(env.dialogText())
+	}
+	env.press("esc", "l", "J", "enter")
+	if !strings.Contains(detailText(m), "second") || !strings.HasPrefix(headerLine(t, m, "a.go"), "›▾") {
+		t.Fatal(detailText(m))
+	}
+	env.press("r")
+	env.typeText("jkJKhl[]")
+	env.send(ctrlS)
+	env.press("A")
+	env.typeText("]J")
+	env.send(ctrlS)
+	wantCalls(t, env.gh.Calls(), "ReplyToThread T1 jkJKhl[]", "Approve PR_1 ]J ")
+	env.press("]")
+	if pr, ok := m.Opened(); !ok || pr.ID != next.ID || m.focus != FocusDetail || m.detail.tab != tabDiscussions {
+		t.Fatalf("opened %s focus %v tab %v", pr.ID, m.focus, m.detail.tab)
+	}
+}
+
+func TestPaneMotions(t *testing.T) {
+	for tab := tabOverview; tab < tabCount; tab++ {
+		a := longThreadPR()
+		a.Body = strings.Repeat("description ", 500)
+		a.Checks = make([]model.Check, 24)
+		b := testPR("B", "acme/api", 2, "Second", "bob")
+		det := &fakeDetailer{prs: map[string]model.PR{a.ID: a, b.ID: b}}
+		m := newDetailModel(t, det, fixedNow, detailSnapshot(a, b))
+		m.Update(tea.WindowSizeMsg{Width: 160, Height: 10})
+		d := &m.detail
+		d.setTab(tab)
+		press(m, "j", "j")
+		for _, step := range []struct{ k, id string }{{"down", b.ID}, {"up", a.ID}, {"j", b.ID}, {"k", a.ID}} {
+			press(m, step.k)
+			if pr, ok := m.Opened(); !ok || pr.ID != step.id || selectedID(t, m) != step.id || m.focus != FocusList || d.tab != tab {
+				t.Fatalf("tab %v %s opened %s", tab, step.k, pr.ID)
+			}
+		}
+		press(m, "J", "K", "right")
+		if d.cur != -1 || d.offset != 0 || det.callCount() != 2 {
+			t.Fatalf("tab %v cur %d offset %d loads %d", tab, d.cur, d.offset, det.callCount())
+		}
+		if tab == tabDiscussions {
+			openAll(m)
+		}
+		d.layout()
+		end := len(d.lines) - d.height
+		if end < 2 {
+			t.Fatalf("tab %v too short", tab)
+		}
+		for _, step := range []struct {
+			k      string
+			offset int
+		}{{"up", 0}, {"j", 1}, {"down", 2}, {"k", 1}, {"up", 0}, {"G", end}, {"down", end}, {"k", end - 1}} {
+			press(m, step.k)
+			if d.offset != step.offset || m.list.cursor != 2 || d.sel.ID != a.ID || m.focus != FocusDetail || d.tab != tab {
+				t.Fatalf("tab %v %s offset %d want %d cursor %d", tab, step.k, d.offset, step.offset, m.list.cursor)
+			}
+		}
+		press(m, "tab", "left", "l")
+		if d.offset != end-1 || d.tab != tab || m.focus != FocusDetail {
+			t.Fatalf("reenter tab %v offset %d", tab, d.offset)
+		}
+		if tab != tabDiscussions {
+			press(m, "J", "K")
+			if d.offset != end-1 || d.cur != -1 {
+				t.Fatal("item jump outside Discussions")
+			}
+		}
+	}
+}
+
+func TestDiscussionKeysAndHints(t *testing.T) {
+	km, err := keymap.Parse("keymap.toml", []byte(`[normal]
+"J" = "down"
+"K" = "up"
+"j" = "next_item"
+"k" = "prev_item"
+"l" = "next_pr"
+"h" = "prev_pr"
+"]" = "next_tab"
+"[" = "prev_tab"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := newActionModel(t, actionPR())
+	m := env.m
+	m.keys = keymap.NewEngine(km)
+	env.press("r")
+	if msg := m.Status().Message(); msg != "open Discussions with ]" {
+		t.Fatal(msg)
+	}
+	env.press("]", "r")
+	if msg := m.Status().Message(); msg != "select a discussion item with j" {
+		t.Fatal(msg)
+	}
+	env.press("j", "j", "j", "k")
+	if m.detail.cur != 1 || m.detail.offset != 0 || !strings.HasPrefix(headerLine(t, m, "b.go"), "›") {
+		t.Fatal(detailText(m))
+	}
+	keys := map[string]string{}
+	for _, line := range m.helpSections()[0].Lines {
+		keys[line.Desc] = line.Keys
+	}
+	if keys["Next discussion item"] != "j" || keys["Previous discussion item"] != "k" {
+		t.Fatal(keys)
+	}
+	env.press("[")
+	if m.detail.tab != tabOverview || strings.Contains(m.helpView(), "Next discussion item") {
+		t.Fatal(m.helpView())
+	}
+	next := testPR("B", "acme/api", 8, "Next", "bob")
+	env.det.prs[next.ID] = next
+	m.list.setSnapshot(detailSnapshot(actionPR(), next))
+	m.Update(tea.WindowSizeMsg{Width: 160, Height: 10})
+	env.press("J")
+	if m.detail.offset != 1 {
+		t.Fatal("remapped down")
+	}
+	env.press("K")
+	if m.detail.offset != 0 {
+		t.Fatal("remapped up")
+	}
+	env.press("l")
+	if selectedID(t, m) != next.ID {
+		t.Fatal("remapped next PR")
+	}
+	env.press("h")
+	if selectedID(t, m) != "PR_1" {
+		t.Fatal("remapped previous PR")
+	}
+}
+
+func TestEmptyDiscussions(t *testing.T) {
+	env := newActionModel(t, testPR("B", "acme/api", 2, "Second", "bob"))
+	env.press("l", "j", "down", "J", "K", "k", "up", "enter")
+	for _, k := range []string{"r", "+", "x", "space"} {
+		env.press(k)
+		if k == "space" {
+			env.press("r")
+		}
+		if _, ok := env.m.currentItem(); ok || env.m.detail.offset != 0 || env.m.Status().Message() != "No discussion items" || env.input() != nil || env.m.Dialogs() != 0 {
+			t.Fatalf("%s: %s", k, env.m.Status().Message())
+		}
+	}
+}
+
+func TestShortAndEmptyPaneMotions(t *testing.T) {
+	p := actionPR()
+	for _, snap := range []*poller.Snapshot{detailSnapshot(), detailSnapshot(p)} {
+		m := newDetailModel(t, &fakeDetailer{prs: map[string]model.PR{p.ID: p}}, fixedNow, snap)
+		press(m, "j", "j", "right")
+		cursor := m.list.cursor
+		for tab := tabOverview; tab < tabCount; tab++ {
+			m.detail.setTab(tab)
+			for _, k := range []string{"down", "j", "k", "up"} {
+				press(m, k)
+				if m.detail.offset != 0 || m.list.cursor != cursor || m.detail.tab != tab || m.focus != FocusDetail {
+					t.Fatalf("PRs %d tab %v after %s: offset %d cursor %d tab %v focus %v", len(snap.Sections[0].PRs), tab, k, m.detail.offset, m.list.cursor, m.detail.tab, m.focus)
+				}
+			}
+		}
 	}
 }

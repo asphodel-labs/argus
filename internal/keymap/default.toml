@@ -19,9 +19,9 @@
 # action works on the pane that has the focus.
 #
 # The motions:
-#   down, up                Move the list cursor. In the detail on the
-#                           Discussions tab: move the current thread,
-#                           comment, or review.
+#   down, up                Move one list row or scroll one detail line.
+#   next_item, prev_item    Jump between threads, comments and reviews
+#                           in focused Discussions.
 #   top, bottom             Go to the first or the last row or line.
 #   half_page_down,         Move a half page down or up.
 #   half_page_up
@@ -37,10 +37,9 @@
 #   focus_left              Give the focus to the list pane. No default key.
 #   focus_right             Give the focus to the detail pane. No default
 #                           key.
-#   next_tab, prev_tab      Show the next or the previous detail tab, with
-#                           wrap around. Discussions gives the focus to the
-#                           detail pane. Overview and CI give it to the
-#                           list pane.
+#   next_tab, prev_tab      Enter the current detail tab from the list,
+#                           then move between tabs. Back from Overview
+#                           returns to the list. No wrap.
 #   next_pr, prev_pr        Move the list cursor to the next or the
 #                           previous PR and load it at once. No wrap.
 #   select                  In the list: load the PR detail and give the
@@ -117,6 +116,8 @@ leader = "<Space>"
 "<S-Tab>" = "focus_prev"
 "h" = "prev_tab"
 "<Left>" = "prev_tab"
+"J" = "next_item"
+"K" = "prev_item"
 "l" = "next_tab"
 "<Right>" = "next_tab"
 "]" = "next_pr"
