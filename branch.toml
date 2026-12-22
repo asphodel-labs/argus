@@ -3,9 +3,11 @@ name = "cm/preloadbar-01"
 author = "CM"
 created = "2026-12-22T14:14:40Z"
 base = "2f7b8755d8bf5720e4516e3bf44dced91d627868"
-status = "open"
+status = "merged"
 head = "ffd01387a8c0ae323708b277aa04f3379b62da39"
 ready_head = "ffd01387a8c0ae323708b277aa04f3379b62da39"
+merged_as = "6e69912d998ffe599741ddb8fdc74927481e38fd"
+merged_by = "CM <cm@localhost>"
 external_id = "preloadbar#01"
 
 [[revisions]]
