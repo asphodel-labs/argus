@@ -328,10 +328,13 @@ func TestQueueNotifications(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	process(1)
-	process(2)
+	process(1, "existing")
 	if len(r.calls) != 0 {
-		t.Fatal(r.calls)
+		t.Fatalf("first run notified for an existing review request: %q", r.calls)
+	}
+	process(2, "existing")
+	if len(r.calls) != 0 {
+		t.Fatalf("queue count change alone sent notifications: %q", r.calls)
 	}
 	process(7, "a", "b", "c", "d", "e", "f", "g")
 	if len(r.calls) != 5 || r.calls[4][2] != "3 more PR updates · Queue 7" {
