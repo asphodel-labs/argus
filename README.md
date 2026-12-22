@@ -219,8 +219,10 @@ The filter keys `a`, `d`, `b`, `u`, and `L` apply to every section except My PRs
 The sort key `s` applies to every section.
 The detail pane follows the list cursor. On a section, group, or `load more` row, the pane keeps the last PR.
 argus preloads details for all PRs, including collapsed sections and newly loaded pages.
-Up to two requests run at once. The PR under the cursor gets the next free slot.
+Up to two requests run at once. The focused PR gets the next free slot. Other PRs load in snapshot order.
+A refresh keeps loading the selected PR even if you opened it through the finder outside the list.
 Cached details appear immediately and survive full refreshes. argus reloads a PR when its update time or merge queue membership changes, after a targeted update such as a CI change, or after a successful local action.
+During a reload, the pane hides outdated details and shows any load error.
 Use `<Enter>` or `<leader>l` to load a PR or retry a failed request.
 The list marks the PR in the detail pane with `●`.
 

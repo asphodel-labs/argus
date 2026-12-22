@@ -221,6 +221,10 @@ func (d *detailPane) enqueue(pr model.PR, force bool) {
 	} else if entry, ok := d.cache[id]; !force && ok && entry.summary.matches(pr) {
 		return
 	}
+	delete(d.cache, id)
+	if d.sel.ID == id {
+		d.dirty = true
+	}
 	delete(d.errs, id)
 	if _, ok := d.pending[id]; !ok {
 		d.order = append(d.order, id)
@@ -234,15 +238,10 @@ func (m *Model) syncDetail() tea.Cmd {
 	if snap == nil || m.detailer == nil {
 		return nil
 	}
+	_, selectedPending := d.pending[d.sel.ID]
 	clear(d.pending)
 	d.order = d.order[:0]
 	seen := make(map[string]bool)
-	for _, id := range snap.Changed {
-		delete(d.cache, id)
-		if id == d.sel.ID {
-			d.dirty = true
-		}
-	}
 	for _, section := range snap.Sections {
 		for _, pr := range section.PRs {
 			if seen[pr.ID] {
@@ -255,18 +254,26 @@ func (m *Model) syncDetail() tea.Cmd {
 			d.enqueue(pr, slices.Contains(snap.Changed, pr.ID))
 		}
 	}
+	// A finder result or a recently closed PR can still be shown off-list.
+	if d.hasSel && !seen[d.sel.ID] {
+		seen[d.sel.ID] = true
+		changed := slices.Contains(snap.Changed, d.sel.ID)
+		if selectedPending || changed {
+			d.enqueue(d.sel, changed)
+		}
+	}
 	for id := range d.running {
 		if !seen[id] {
 			d.running[id] = nil
 		}
 	}
 	for id := range d.errs {
-		if !seen[id] && id != d.sel.ID {
+		if !seen[id] {
 			delete(d.errs, id)
 		}
 	}
 	for id := range d.cache {
-		if !seen[id] && id != d.sel.ID {
+		if !seen[id] {
 			delete(d.cache, id)
 		}
 	}
