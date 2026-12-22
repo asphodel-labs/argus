@@ -218,6 +218,8 @@ List pane:
 The filter keys `a`, `d`, `b`, `u`, and `L` apply to every section except My PRs.
 The sort key `s` applies to every section.
 The detail pane follows the list cursor. On a section, group, or `load more` row, the pane keeps the last PR.
+The status bar shows `preloading n/m` until no requests are queued or running.
+`n` counts finished requests in this batch, including failures and superseded requests. `m` adds queued and running requests to that count.
 argus preloads details for all PRs, including collapsed sections and newly loaded pages.
 Up to two requests run at once. The focused PR gets the next free slot. Other PRs load in snapshot order.
 A refresh keeps loading the selected PR even if you opened it through the finder outside the list.

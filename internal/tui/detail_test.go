@@ -1545,9 +1545,11 @@ func TestDetailPreloadObsolete(t *testing.T) {
 		a.UpdatedAt = listNow.Add(time.Duration(i) * time.Minute)
 		m.list.setSnapshot(detailSnapshot(a))
 		run(m, m.syncDetail())
+		checkPreload(t, m, 0, 2)
 	}
 	det.prs["A"] = a
 	_, next := m.Update(old)
+	checkPreload(t, m, 1, 2)
 	if _, ok := m.detail.cache["A"]; ok || next == nil {
 		t.Fatal("obsolete detail accepted or follow-up missing")
 	}
@@ -1699,4 +1701,56 @@ func TestOverviewChangesStates(t *testing.T) {
 	if got := overviewLines(m); !strings.Contains(got, "No changes.") || !strings.Contains(got, "Existing description") {
 		t.Fatal(got)
 	}
+}
+
+func checkPreload(t *testing.T, m *Model, n, total int) {
+	t.Helper()
+	if got, size := m.detail.preloadProgress(); got != n || size != total {
+		t.Fatalf("progress %d/%d, want %d/%d", got, size, n, total)
+	}
+}
+
+func TestDetailPreloadProgress(t *testing.T) {
+	a := testPR("A", "acme/api", 1, "A", "alice")
+	b := testPR("B", "acme/api", 2, "B", "bob")
+	c := testPR("C", "acme/api", 3, "C", "carol")
+	d := testPR("D", "acme/api", 4, "D", "dan")
+	det := &fakeDetailer{prs: map[string]model.PR{"A": a, "B": b, "C": c, "D": d}}
+	m := newDetailModel(t, det, fixedNow, detailSnapshot(a, b, c))
+	batch := m.syncDetail()().(tea.BatchMsg)
+	checkPreload(t, m, 0, 3)
+	_, third := m.Update(batch[0]())
+	checkPreload(t, m, 1, 3)
+	for _, snap := range []*poller.Snapshot{detailSnapshot(a, b, c, d), detailSnapshot(a, b, c, d), detailSnapshot(a, b, c)} {
+		m.list.setSnapshot(snap)
+		run(m, m.syncDetail())
+		checkPreload(t, m, 1, len(snap.Sections[0].PRs))
+	}
+	run(m, batch[1])
+	checkPreload(t, m, 2, 3)
+	run(m, third)
+	checkPreload(t, m, 0, 0)
+	if m.syncDetail() != nil {
+		t.Fatal("fresh cache scheduled work")
+	}
+	checkPreload(t, m, 0, 0)
+	det.setErr("A", errors.New("offline"))
+	det.setErr("B", errors.New("offline"))
+	m.list.setSnapshot(changedSnapshot([]string{"A", "B"}, a, b, c))
+	batch = m.syncDetail()().(tea.BatchMsg)
+	checkPreload(t, m, 0, 2)
+	run(m, batch[0])
+	checkPreload(t, m, 1, 2)
+	run(m, batch[1])
+	checkPreload(t, m, 0, 0)
+}
+
+func TestDetailPreloadFiles(t *testing.T) {
+	a := testPR("A", "acme/api", 1, "A", "alice")
+	a.ChangeTotals = &model.ChangeTotals{ChangedFiles: new(1)}
+	m := newDetailModel(t, &fakeDetailer{prs: map[string]model.PR{"A": a}}, fixedNow, detailSnapshot(a))
+	_, files := m.Update(m.syncDetail()())
+	checkPreload(t, m, 1, 2)
+	run(m, files)
+	checkPreload(t, m, 0, 0)
 }

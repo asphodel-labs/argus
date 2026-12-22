@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -26,8 +27,9 @@ type StatusBar struct {
 	Err         error
 	PausedUntil time.Time
 
-	message   string
-	messageID int
+	finished, total int
+	message         string
+	messageID       int
 }
 
 // clearMessageMsg clears the transient message with the same id.
@@ -74,6 +76,9 @@ func (s *StatusBar) Render(width int, st Styles) string {
 	}
 	if s.message != "" {
 		left = append(left, st.Message.Render(s.message))
+	}
+	if s.total > 0 {
+		left = append(left, st.Muted.Render(fmt.Sprintf("preloading %d/%d", s.finished, s.total)))
 	}
 	line := strings.Join(left, st.Muted.Render(" │ "))
 	right := st.Muted.Render("? help")

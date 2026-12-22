@@ -567,7 +567,9 @@ func waitForUpdate(ch <-chan poller.Update) tea.Cmd {
 // top dialog over the panes.
 func (m *Model) View() tea.View {
 	mainHeight := max(m.height-1, 3)
-	bottom := m.status.Render(m.width, m.styles)
+	bar := m.status
+	bar.finished, bar.total = m.detail.preloadProgress()
+	bottom := bar.Render(m.width, m.styles)
 	var main string
 	if cl, ok := m.topDialog().(*commandLine); ok {
 		// The command line takes the place of the status bar.

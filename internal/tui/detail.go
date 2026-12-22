@@ -85,11 +85,12 @@ type detailPane struct {
 	now    func() time.Time
 	styles Styles
 
-	cache   map[string]detailEntry
-	running map[string]*detailSummary
-	pending map[string]model.PR
-	order   []string
-	errs    map[string]error
+	cache    map[string]detailEntry
+	finished int
+	running  map[string]*detailSummary
+	pending  map[string]model.PR
+	order    []string
+	errs     map[string]error
 
 	sel    model.PR
 	hasSel bool
@@ -339,12 +340,22 @@ func (m *Model) startDetails() tea.Cmd {
 			return detailLoadedMsg{id: id, pr: p, err: err, at: at}
 		})
 	}
+	if len(d.running) == 0 && len(d.pending) == 0 {
+		d.finished = 0
+	}
 	return tea.Batch(cmds...)
+}
+
+func (d *detailPane) preloadProgress() (int, int) {
+	return d.finished, d.finished + len(d.pending) + len(d.running)
 }
 
 func (m *Model) detailLoaded(msg detailLoadedMsg) tea.Cmd {
 	d := &m.detail
-	summary := d.running[msg.id]
+	summary, running := d.running[msg.id]
+	if running {
+		d.finished++
+	}
 	if summary != nil {
 		if msg.err != nil {
 			d.errs[msg.id] = msg.err
@@ -374,6 +385,9 @@ type filesLoadedMsg struct {
 
 func (m *Model) filesLoaded(msg filesLoadedMsg) tea.Cmd {
 	d := &m.detail
+	if _, running := d.running[msg.id]; running {
+		d.finished++
+	}
 	if e, ok := d.cache[msg.id]; ok && d.running[msg.id] != nil {
 		e.changes = &msg
 		d.cache[msg.id] = e
