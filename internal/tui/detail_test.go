@@ -829,7 +829,7 @@ func TestDetailThreadFold(t *testing.T) {
 	if strings.Contains(detailText(m), "Why three?") {
 		t.Fatal("za without a current item opened a thread")
 	}
-	press(m, "j")
+	press(m, "J")
 	if got := headerLine(t, m, "upload/retry.go"); !strings.HasPrefix(got, "›▸") {
 		t.Fatalf("first thread is not current and folded: %q", got)
 	}
@@ -847,7 +847,7 @@ func TestDetailThreadFold(t *testing.T) {
 	}
 
 	// za opens the resolved thread.
-	press(m, "j")
+	press(m, "J")
 	if got := headerLine(t, m, "upload/old.go"); !strings.HasPrefix(got, "›▸") {
 		t.Fatalf("resolved thread header: %q", got)
 	}
@@ -867,28 +867,28 @@ func TestDetailThreadNavigation(t *testing.T) {
 		t.Fatalf("items = %d, want 2 threads and 2 conversation entries", len(d.items))
 	}
 
-	press(m, "j")
+	press(m, "J")
 	if d.cur != 0 || d.offset != d.items[0].line {
-		t.Fatalf("after ]: cur %d offset %d, want 0 and %d", d.cur, d.offset, d.items[0].line)
+		t.Fatalf("after J: cur %d offset %d, want 0 and %d", d.cur, d.offset, d.items[0].line)
 	}
 	if first := strings.Split(detailText(m), "\n")[0]; !strings.Contains(first, "upload/retry.go") {
 		t.Fatalf("top line = %q, want the first thread", first)
 	}
-	press(m, "j")
+	press(m, "J")
 	if want := min(d.items[1].line, len(d.lines)-d.height); d.cur != 1 || d.offset != want {
-		t.Fatalf("after ]]: cur %d offset %d, want 1 and %d", d.cur, d.offset, want)
+		t.Fatalf("after JJ: cur %d offset %d, want 1 and %d", d.cur, d.offset, want)
 	}
-	press(m, "k")
+	press(m, "K")
 	if d.cur != 0 {
-		t.Fatalf("after [: cur %d, want 0", d.cur)
+		t.Fatalf("after K: cur %d, want 0", d.cur)
 	}
-	press(m, "k")
+	press(m, "K")
 	if d.cur != 0 {
-		t.Fatalf("[ on the first item: cur %d, want 0", d.cur)
+		t.Fatalf("K on the first item: cur %d, want 0", d.cur)
 	}
-	press(m, "j", "j", "j", "j", "j")
+	press(m, "J", "J", "J", "J", "J")
 	if d.cur != 3 {
-		t.Fatalf("] past the end: cur %d, want 3", d.cur)
+		t.Fatalf("J past the end: cur %d, want 3", d.cur)
 	}
 	// The last item is near the end, so the offset stops at the bottom.
 	if want := len(d.lines) - d.height; d.offset != want {
@@ -936,7 +936,7 @@ func TestDetailNewSelectionResetsView(t *testing.T) {
 	det := &fakeDetailer{prs: map[string]model.PR{"A": a, "B": b}}
 	m := newDetailModel(t, det, fixedNow, detailSnapshot(a, b))
 	m.Update(tea.WindowSizeMsg{Width: 160, Height: 10})
-	press(m, "j", "j", "enter", "l", "j", "j", "h", "j", "enter")
+	press(m, "j", "j", "enter", "l", "J", "h", "h", "j", "enter")
 	if m.detail.cur != -1 || m.detail.offset != 0 {
 		t.Fatalf("after a new selection: cur %d offset %d, want -1 and 0", m.detail.cur, m.detail.offset)
 	}
@@ -971,7 +971,7 @@ func TestDetailTeatestFold(t *testing.T) {
 	tm.Send(key("j"))
 	tm.Send(key("enter"))
 	waitForText(t, tm, "Retry the upload three times.")
-	for _, k := range []string{"l", "j", "j", "z", "a"} {
+	for _, k := range []string{"l", "J", "J", "z", "a"} {
 		tm.Send(key(k))
 	}
 	waitForText(t, tm, "Outdated note.")
@@ -1034,15 +1034,6 @@ func TestDetailScrollKeys(t *testing.T) {
 	}
 	if m.list.cursor != 2 {
 		t.Fatalf("detail keys moved the list cursor to %d", m.list.cursor)
-	}
-	// On Overview, j and k in the detail pane move the list cursor.
-	press(m, "k")
-	if m.list.cursor != 1 || m.Focus() != FocusDetail || d.offset != 0 {
-		t.Fatalf("k on Overview: cursor %d focus %v offset %d, want 1, detail, 0", m.list.cursor, m.Focus(), d.offset)
-	}
-	press(m, "j")
-	if m.list.cursor != 2 {
-		t.Fatalf("j on Overview: cursor %d, want 2", m.list.cursor)
 	}
 }
 
@@ -1234,9 +1225,9 @@ func TestDetailCursorFollowsScroll(t *testing.T) {
 	d := &m.detail
 	a, b := d.items[0].line, d.items[1].line
 
-	press(m, "j")
+	press(m, "J")
 	if d.cur != 0 || d.offset != a {
-		t.Fatalf("after j: cur %d offset %d, want 0 and %d", d.cur, d.offset, a)
+		t.Fatalf("after J: cur %d offset %d, want 0 and %d", d.cur, d.offset, a)
 	}
 	// A scroll inside the long thread keeps the cursor on it, though its
 	// header left the screen.
@@ -1246,7 +1237,7 @@ func TestDetailCursorFollowsScroll(t *testing.T) {
 	}
 	// Scroll until the header of B is at or above the top line.
 	for i := 0; d.offset < b && i < 100; i++ {
-		press(m, "ctrl+d")
+		press(m, "j")
 	}
 	if d.cur != 1 {
 		t.Fatalf("scroll to thread B: cur %d, want 1", d.cur)
@@ -1321,7 +1312,7 @@ func TestDetailEnterTogglesFold(t *testing.T) {
 	if got := detailText(m); got != before || m.detail.cur != -1 {
 		t.Fatalf("enter with no item changed the view: cur %d", m.detail.cur)
 	}
-	press(m, "j", "enter")
+	press(m, "J", "enter")
 	if !strings.Contains(detailText(m), "Why three?") {
 		t.Fatal("enter did not open the thread")
 	}
@@ -1338,12 +1329,15 @@ func TestNextPrevPR(t *testing.T) {
 	det := &fakeDetailer{prs: map[string]model.PR{"A": a, "B": b}}
 	snap := &poller.Snapshot{RefreshedAt: listNow, Sections: []poller.Section{
 		{Scope: scopeReview, Total: 1, PRs: []model.PR{a}},
-		{Scope: scopeMine, Total: 1, PRs: []model.PR{b}},
+		{Scope: scopePersonal, Total: 2, PRs: []model.PR{b}},
 	}}
 	m := newDetailModel(t, det, fixedNow, snap)
 
-	// Rows: section, group, A, section, group, B.
-	press(m, "j", "j", "enter", "l", "j")
+	// Rows: section, group, A, section, group, B, load more.
+	if m.list.rows[6].kind != rowFooter {
+		t.Fatal("missing load-more row")
+	}
+	press(m, "j", "j", "enter", "l", "J")
 
 	if m.detail.tab != tabDiscussions || m.detail.cur != 0 || m.Focus() != FocusDetail {
 		t.Fatalf("setup: tab %v cur %d focus %v", m.detail.tab, m.detail.cur, m.Focus())
@@ -1371,14 +1365,31 @@ func TestNextPrevPR(t *testing.T) {
 	if m.list.cursor != 2 {
 		t.Fatalf("[ on the first PR: cursor %d", m.list.cursor)
 	}
-	// The keys work in the list pane and on every tab.
-	press(m, "h")
-	if m.Focus() != FocusList || m.detail.tab != tabOverview {
-		t.Fatalf("after h: focus %v tab %v", m.Focus(), m.detail.tab)
+	for tab := tabOverview; tab < tabCount; tab++ {
+		m.detail.setTab(tab)
+		for _, focus := range []Focus{FocusDetail, FocusList} {
+			m.focus = focus
+			for _, step := range []struct {
+				key, id string
+				cursor  int
+			}{{"[", "A", 2}, {"]", "B", 5}, {"]", "B", 5}, {"[", "A", 2}} {
+				m.Update(key(step.key))
+				if pr, ok := m.Opened(); !ok || pr.ID != step.id || m.list.cursor != step.cursor || m.focus != focus || m.detail.tab != tab {
+					t.Fatalf("tab %v focus %v key %s: opened %s cursor %d tab %v focus %v", tab, focus, step.key, pr.ID, m.list.cursor, m.detail.tab, m.focus)
+				}
+			}
+		}
 	}
-	press(m, "]")
-	if id := selectedID(t, m); id != "B" || m.detail.tab != tabOverview || m.Focus() != FocusList {
-		t.Fatalf("] in the list: on %s, tab %v focus %v", id, m.detail.tab, m.Focus())
+	for _, focus := range []Focus{FocusDetail, FocusList} {
+		m.focus = focus
+		press(m, "}")
+		if m.list.cursor != 3 || m.focus != focus {
+			t.Fatal("next section")
+		}
+		press(m, "{")
+		if m.list.cursor != 0 || m.focus != focus {
+			t.Fatal("previous section")
+		}
 	}
 }
 
@@ -1386,7 +1397,7 @@ func TestTabSwitchShowsTop(t *testing.T) {
 	det := &fakeDetailer{prs: map[string]model.PR{"PR_full": longThreadPR()}}
 	m := newDetailModel(t, det, fixedNow, detailSnapshot(fullPR()))
 	m.Update(tea.WindowSizeMsg{Width: 160, Height: 12})
-	press(m, "j", "j", "enter", "l", "j", "j")
+	press(m, "j", "j", "enter", "l", "J", "J")
 	d := &m.detail
 	if d.cur != 1 || d.offset == 0 {
 		t.Fatalf("setup: cur %d offset %d", d.cur, d.offset)
@@ -1411,7 +1422,7 @@ func TestTabSwitchShowsTop(t *testing.T) {
 func TestCurrentItemOutsideDiscussions(t *testing.T) {
 	env := newActionModel(t, actionPR())
 	m := env.m
-	env.press("l", "j", "j")
+	env.press("l", "J", "J")
 	d := &m.detail
 	if d.cur != 1 {
 		t.Fatalf("setup: cur %d, want 1", d.cur)
@@ -1422,7 +1433,7 @@ func TestCurrentItemOutsideDiscussions(t *testing.T) {
 		m.focus = FocusList
 		for _, k := range []string{"r", "x", "+"} {
 			env.press(k)
-			if msg := m.Status().Message(); msg != "open the Discussions tab with l or h" || m.Dialogs() != 0 {
+			if msg := m.Status().Message(); msg != map[detailTab]string{tabOverview: "open Discussions with l then l", tabCI: "open Discussions with l then h"}[tab] || m.Dialogs() != 0 {
 				t.Fatalf("tab %v %s: message %q, dialogs %d", tab, k, msg, m.Dialogs())
 			}
 		}

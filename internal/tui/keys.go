@@ -57,7 +57,42 @@ func (m *Model) helpSections() []HelpSection {
 		var out []HelpLine
 		for _, a := range actions {
 			if keys := km.KeysFor(a); len(keys) > 0 {
-				out = append(out, HelpLine{Keys: strings.Join(keys, " "), Desc: a.Text()})
+				desc := a.Text()
+				if m.focus == FocusList {
+					switch a {
+					case keymap.ActNextTab:
+						desc = "Focus detail"
+					case keymap.ActPrevTab:
+						continue
+					case keymap.ActDown:
+						desc = "Move down one row"
+					case keymap.ActUp:
+						desc = "Move up one row"
+					}
+				} else {
+					switch a {
+					case keymap.ActNextTab:
+						if m.detail.tab == tabCI {
+							continue
+						}
+					case keymap.ActPrevTab:
+						if m.detail.tab == tabOverview {
+							desc = "Return to list"
+						}
+					case keymap.ActSelect, keymap.ActToggleFold:
+						if m.detail.tab != tabDiscussions {
+							continue
+						}
+						desc = "Fold or open item"
+					case keymap.ActDown:
+						desc = "Scroll down one line"
+					case keymap.ActUp:
+						desc = "Scroll up one line"
+					case keymap.ActLoad:
+						desc = "Load the current PR"
+					}
+				}
+				out = append(out, HelpLine{Keys: strings.Join(keys, " "), Desc: desc})
 			}
 		}
 		return out
@@ -65,6 +100,9 @@ func (m *Model) helpSections() []HelpSection {
 	pane := HelpSection{Title: "List pane", Lines: lines(listActions)}
 	if m.focus == FocusDetail {
 		pane = HelpSection{Title: "Detail pane", Lines: lines(detailActions)}
+		if m.detail.tab == tabDiscussions {
+			pane.Lines = append(pane.Lines, lines([]keymap.Action{keymap.ActNextItem, keymap.ActPrevItem})...)
+		}
 	}
 	actions := HelpSection{Title: "PR actions", Lines: lines(prActions)}
 	for _, c := range m.commands {

@@ -179,15 +179,19 @@ func (d *detailPane) setTab(t detailTab) {
 	}
 }
 
-// stepTab shows the next (dir 1) or previous (dir -1) tab, with wrap
-// around. The Discussions tab gives the focus to the detail pane, and the
-// other tabs give it to the list pane.
+// Entering detail preserves its tab and scroll position.
 func (m *Model) stepTab(dir int) {
-	t := (m.detail.tab + detailTab(dir) + tabCount) % tabCount
-	m.detail.setTab(t)
-	m.focus = FocusList
-	if t == tabDiscussions {
-		m.focus = FocusDetail
+	if m.focus == FocusList {
+		if dir > 0 {
+			m.focus = FocusDetail
+		}
+		return
+	}
+	next := m.detail.tab + detailTab(dir)
+	if next < tabOverview {
+		m.focus = FocusList
+	} else if next < tabCount {
+		m.detail.setTab(next)
 	}
 }
 
@@ -400,24 +404,20 @@ func (m *Model) filesLoaded(msg filesLoadedMsg) tea.Cmd {
 	return m.startDetails()
 }
 
-// handleDetailAction runs an action of the focused detail pane. On the
-// Discussions tab, down and up move the current item. On the other tabs,
-// they move the list cursor.
 func (m *Model) handleDetailAction(a keymap.Action) tea.Cmd {
 	d := &m.detail
 	d.layout()
 	switch a {
 	case keymap.ActNextSection, keymap.ActPrevSection:
 		return m.handleListAction(a)
-	case keymap.ActDown, keymap.ActUp:
-		if d.tab != tabDiscussions {
-			return m.handleListAction(a)
-		}
-		if a == keymap.ActDown {
-			d.jumpItem(1)
-		} else {
-			d.jumpItem(-1)
-		}
+	case keymap.ActDown:
+		d.offset++
+	case keymap.ActUp:
+		d.offset--
+	case keymap.ActNextItem:
+		d.jumpItem(1)
+	case keymap.ActPrevItem:
+		d.jumpItem(-1)
 	case keymap.ActTop:
 		d.offset = 0
 	case keymap.ActBottom:
@@ -491,7 +491,11 @@ func (d *detailPane) jumpItem(dir int) {
 	if len(d.items) == 0 {
 		return
 	}
-	d.cur = max(min(d.cur+dir, len(d.items)-1), 0)
+	next := max(d.cur+dir, 0)
+	if next == d.cur || next >= len(d.items) {
+		return
+	}
+	d.cur = next
 	d.dirty = true
 	d.layout()
 	d.offset = d.items[d.cur].line

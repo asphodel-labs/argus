@@ -28,6 +28,8 @@ const (
 	ActFocusRight    Action = "focus_right"
 	ActNextSection   Action = "next_section"
 	ActPrevSection   Action = "prev_section"
+	ActNextItem      Action = "next_item"
+	ActPrevItem      Action = "prev_item"
 	ActNextTab       Action = "next_tab"
 	ActPrevTab       Action = "prev_tab"
 	ActNextPR        Action = "next_pr"
@@ -84,6 +86,8 @@ var actionText = map[Action]string{
 	ActFocusRight:    "Focus the detail pane",
 	ActNextSection:   "Next section",
 	ActPrevSection:   "Previous section",
+	ActNextItem:      "Next discussion item",
+	ActPrevItem:      "Previous discussion item",
 	ActNextTab:       "Next detail tab",
 	ActPrevTab:       "Previous detail tab",
 	ActNextPR:        "Open the next PR",
