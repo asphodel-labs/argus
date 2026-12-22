@@ -1149,7 +1149,7 @@ const longLineRows = 3
 // diff adds the diff if it fits in three content heights. If the full diff does
 // not fit, it shortens the long lines and tries again.
 func (b *detailBuilder) diff(t model.ChangeTotals, files []model.ChangedFile) string {
-	var lines []string
+	var lines []diffLine
 	var added, deleted int
 	limit := 3 * b.d.height
 	for _, f := range files {
@@ -1175,44 +1175,44 @@ func (b *detailBuilder) diff(t model.ChangeTotals, files []model.ChangedFile) st
 		case "removed":
 			newName = "/dev/null"
 		}
-		for _, part := range []string{"--- " + old, "+++ " + newName, strings.TrimSuffix(f.Patch, "\n")} {
-			for line := range strings.SplitSeq(part, "\n") {
-				if len(lines) > limit {
-					break
-				}
-				lines = append(lines, cleanDiffLine(line))
+		lines = append(lines, diffLine{text: cleanDiffLine("--- " + old)}, diffLine{text: cleanDiffLine("+++ " + newName)})
+		for line := range strings.SplitSeq(strings.TrimSuffix(f.Patch, "\n"), "\n") {
+			if len(lines) > limit {
+				break
 			}
+			lines = append(lines, diffLine{text: cleanDiffLine(line), file: f.Filename})
 		}
 	}
 	if countMismatch(t.Additions, added) || countMismatch(t.Deletions, deleted) {
 		return "Incomplete patches."
 	}
 	for _, lineRows := range []int{limit + 1, longLineRows} {
-		var rows []string
-		for _, line := range lines {
-			rows = append(rows, b.diffLine(line, lineRows)...)
-			if len(rows) > limit {
+		rows := 0
+		for i := range lines {
+			rows += b.wrapDiffLine(&lines[i], lineRows)
+			if rows > limit {
 				break
 			}
 		}
-		if len(rows) <= limit {
-			b.add(rows...)
+		if rows <= limit {
+			b.add(renderDiff(lines, b.d.styles)...)
 			return ""
 		}
 	}
 	return "Diff exceeds three screens."
 }
 
-// diffLine wraps a line. If it needs more than maxRows rows, the last row gives
-// the number of hidden characters.
-func (b *detailBuilder) diffLine(line string, maxRows int) []string {
-	rows := strings.Split(ansi.Hardwrap(line, b.width, true), "\n")
-	if len(rows) <= maxRows {
-		return rows
+// wrapDiffLine wraps a line and returns the number of rows. If the line needs
+// more than maxRows rows, the last row gives the number of hidden characters.
+func (b *detailBuilder) wrapDiffLine(l *diffLine, maxRows int) int {
+	l.rows = strings.Split(ansi.Hardwrap(l.text, b.width, true), "\n")
+	if len(l.rows) <= maxRows {
+		return len(l.rows)
 	}
-	hidden := utf8.RuneCountInString(strings.Join(rows[maxRows-1:], ""))
-	marker := ansi.Truncate(fmt.Sprintf("… %d more characters", hidden), b.width, "…")
-	return append(rows[:maxRows-1], b.d.styles.Muted.Render(marker))
+	n := utf8.RuneCountInString(strings.Join(l.rows[maxRows-1:], ""))
+	l.hidden = ansi.Truncate(fmt.Sprintf("… %d more characters", n), b.width, "…")
+	l.rows = l.rows[:maxRows-1]
+	return maxRows
 }
 
 var hunkHeader = regexp.MustCompile(`^@@ -[0-9]+(,[0-9]+)? \+[0-9]+(,[0-9]+)? @@`)
