@@ -155,3 +155,36 @@ func TestNewStylesErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestStatusBarPreload(t *testing.T) {
+	st := testStyles(t)
+	at := time.Date(2026, 11, 16, 9, 30, 0, 0, time.Local)
+	bar := StatusBar{Filters: "mine", LabelSort: true, LastRefresh: at, PausedUntil: at, message: "saved", finished: 1, total: 3}
+	line := ansi.Strip(bar.Render(160, st))
+	if !strings.Contains(line, "filters: mine │ sort: label │ refreshed 09:30 │ rate limit: paused until 09:30 │ saved │ preloading 1/3") || !strings.HasSuffix(line, "? help") {
+		t.Fatal(line)
+	}
+	bar.Err = errors.New("offline")
+	line = ansi.Strip(bar.Render(160, st))
+	if !strings.Contains(line, "refresh failed: offline") || !strings.Contains(line, "preloading 1/3") {
+		t.Fatal(line)
+	}
+	for _, width := range []int{1, 12, 100} {
+		if got := bar.Render(width, st); lipgloss.Width(got) > width || !strings.HasSuffix(ansi.Strip(got), "…") {
+			t.Fatal(got)
+		}
+	}
+}
+
+func TestStatusBarPreloadView(t *testing.T) {
+	a := testPR("A", "acme/api", 1, "A", "alice")
+	m := newDetailModel(t, &fakeDetailer{prs: map[string]model.PR{"A": a}}, fixedNow, detailSnapshot(a))
+	cmd := m.syncDetail()
+	if !strings.Contains(ansi.Strip(m.View().Content), "preloading 0/1") {
+		t.Fatal("missing progress")
+	}
+	run(m, cmd)
+	if strings.Contains(ansi.Strip(m.View().Content), "preloading") {
+		t.Fatal("idle progress")
+	}
+}
