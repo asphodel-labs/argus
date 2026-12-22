@@ -5,4 +5,12 @@ created = "2026-12-22T14:09:39Z"
 base = "beb749778d13d86e77bfd40657bdcb2fe4fde5a8"
 status = "open"
 head = "4e75747acc78c9df784a9a91ca74d727c8fd32ab"
+ready_head = "4e75747acc78c9df784a9a91ca74d727c8fd32ab"
 external_id = "prdiff#01"
+
+[[revisions]]
+n = 1
+head = "4e75747acc78c9df784a9a91ca74d727c8fd32ab"
+base = "beb749778d13d86e77bfd40657bdcb2fe4fde5a8"
+time = "2026-12-22T14:09:42Z"
+desc = "4626f6b3f57097d5"
