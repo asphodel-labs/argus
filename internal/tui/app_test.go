@@ -959,6 +959,43 @@ func TestDiscussionKeysAndHints(t *testing.T) {
 	}
 }
 
+func TestDiscussionHintsWithDisplacedBindings(t *testing.T) {
+	for _, tt := range []struct {
+		name, bindings string
+		press          []string
+		want           string
+		selectKeys     []string
+	}{
+		{"previous item only", `"J" = "down"`, []string{"l"}, "select a discussion item with K", []string{"K"}},
+		{"no item keys", `"J" = "down"
+"K" = "up"`, []string{"l"}, "select a discussion item", nil},
+		{"no next tab", `"l" = "down"
+"<Right>" = "up"`, nil, "open Discussions", nil},
+		{"alternate focus", `"l" = "down"
+"<Right>" = "up"`, []string{"l", "tab"}, "select a discussion item with <Tab> then J", []string{"tab", "J"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			km, err := keymap.Parse("keymap.toml", []byte("[normal]\n"+tt.bindings))
+			if err != nil {
+				t.Fatal(err)
+			}
+			env := newActionModel(t, actionPR())
+			env.press(tt.press...)
+			env.m.keys = keymap.NewEngine(km)
+			env.press("r")
+			if got := env.m.Status().Message(); got != tt.want {
+				t.Fatalf("got %q, want %q", got, tt.want)
+			}
+			if len(tt.selectKeys) > 0 {
+				env.press(tt.selectKeys...)
+				if _, ok := env.m.currentItem(); !ok {
+					t.Fatalf("%v did not select an item", tt.selectKeys)
+				}
+			}
+		})
+	}
+}
+
 func TestEmptyDiscussions(t *testing.T) {
 	env := newActionModel(t, testPR("B", "acme/api", 2, "Second", "bob"))
 	env.press("l", "j", "down", "J", "K", "k", "up", "enter")
