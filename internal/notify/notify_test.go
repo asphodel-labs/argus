@@ -313,8 +313,37 @@ func TestProcessQuietHours(t *testing.T) {
 	if err := n.Process(context.Background(), snapshot(model.CheckFailure, 0, "", "r1", "r2")); err != nil {
 		t.Fatal(err)
 	}
-	if len(r.calls) != 1 || r.calls[0][2] != "acme/web#1 r2" {
+	if len(r.calls) != 1 || r.calls[0][2] != "acme/web#1 r2 · Queue unavailable" {
 		t.Errorf("calls = %q, want only the r2 review request", r.calls)
+	}
+}
+
+func TestQueueUnavailableNotifications(t *testing.T) {
+	r := &fakeRunner{}
+	n := Notifier{Runner: r, Getenv: env("s"), SeenPath: filepath.Join(t.TempDir(), SeenFile), Me: "me"}
+	initial := snapshot(model.CheckPending, 0, "")
+	initial.Queue = &poller.QueueData{Total: 7}
+	if err := n.Process(context.Background(), initial); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.Process(context.Background(), snapshot(model.CheckPending, 0, "")); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.calls) != 0 {
+		t.Fatalf("losing queue data alone sent notifications: %q", r.calls)
+	}
+
+	snap := snapshot(model.CheckPending, 0, "", "a", "b", "c", "d", "e", "f", "g")
+	if err := n.Process(context.Background(), snap); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.calls) != 5 || r.calls[4][2] != "3 more PR updates · Queue unavailable" {
+		t.Fatal(r.calls)
+	}
+	for _, call := range r.calls[:4] {
+		if !strings.HasSuffix(call[2], " · Queue unavailable") {
+			t.Fatal(call)
+		}
 	}
 }
 

@@ -84,9 +84,6 @@ func (n *Notifier) Process(ctx context.Context, snap *poller.Snapshot) error {
 	if getenv == nil {
 		getenv = os.Getenv
 	}
-	if snap.Queue == nil {
-		return Send(ctx, n.Runner, getenv(SessionEnv), events)
-	}
 	return send(ctx, n.Runner, getenv(SessionEnv), events, snap.QueueLabel())
 }
 
