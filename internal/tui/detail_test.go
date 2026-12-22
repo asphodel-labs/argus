@@ -1649,6 +1649,27 @@ func TestOverviewChangesSize(t *testing.T) {
 	}
 }
 
+func TestOverviewChangesLongLine(t *testing.T) {
+	pr, det := overviewFixture()
+	det.files[1][0].Patch = "@@ -1,2 +1,2 @@\n context\n-old\n+" + strings.Repeat("x", 18000)
+	m := newDetailModel(t, det, fixedNow, detailSnapshot(pr))
+	run(m, m.openPR(pr))
+	for _, s := range []struct {
+		height int
+		want   string
+	}{
+		{3, "-old\n+" + strings.Repeat("x", 39) + "\n" + strings.Repeat("x", 40) + "\n… 17921 more characters"},
+		{2, "Diff exceeds three screens."},
+		{200, "-old\n+" + strings.Repeat("x", 39) + "\n" + strings.Repeat("x", 40) + "\n" + strings.Repeat("x", 40)},
+	} {
+		m.detail.setSize(40, s.height+1)
+		got := overviewLines(m)
+		if !strings.Contains(got, s.want) || strings.Contains(got, "more characters") != (s.height == 3) {
+			t.Fatalf("height %d: %.600s", s.height, got)
+		}
+	}
+}
+
 func TestOverviewChangesFallback(t *testing.T) {
 	for _, tc := range []struct {
 		name string

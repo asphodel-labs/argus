@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/glamour/v2"
@@ -1142,9 +1143,13 @@ func cleanDiffLine(line string) string {
 	}, strings.ReplaceAll(strings.TrimSuffix(line, "\r"), "\t", "    "))
 }
 
-// diff commits only a complete diff that fits the content viewport.
+// longLineRows is the row limit of one diff line when the full diff does not fit.
+const longLineRows = 3
+
+// diff adds the diff if it fits in three content heights. If the full diff does
+// not fit, it shortens the long lines and tries again.
 func (b *detailBuilder) diff(t model.ChangeTotals, files []model.ChangedFile) string {
-	var rows []string
+	var lines []string
 	var added, deleted int
 	limit := 3 * b.d.height
 	for _, f := range files {
@@ -1171,25 +1176,43 @@ func (b *detailBuilder) diff(t model.ChangeTotals, files []model.ChangedFile) st
 			newName = "/dev/null"
 		}
 		for _, part := range []string{"--- " + old, "+++ " + newName, strings.TrimSuffix(f.Patch, "\n")} {
-			if len(rows) > limit {
-				break
-			}
 			for line := range strings.SplitSeq(part, "\n") {
-				rows = append(rows, strings.Split(ansi.Hardwrap(cleanDiffLine(line), b.width, true), "\n")...)
-				if len(rows) > limit {
+				if len(lines) > limit {
 					break
 				}
+				lines = append(lines, cleanDiffLine(line))
 			}
 		}
 	}
 	if countMismatch(t.Additions, added) || countMismatch(t.Deletions, deleted) {
 		return "Incomplete patches."
 	}
-	if len(rows) > limit {
-		return "Diff exceeds three screens."
+	for _, lineRows := range []int{limit + 1, longLineRows} {
+		var rows []string
+		for _, line := range lines {
+			rows = append(rows, b.diffLine(line, lineRows)...)
+			if len(rows) > limit {
+				break
+			}
+		}
+		if len(rows) <= limit {
+			b.add(rows...)
+			return ""
+		}
 	}
-	b.add(rows...)
-	return ""
+	return "Diff exceeds three screens."
+}
+
+// diffLine wraps a line. If it needs more than maxRows rows, the last row gives
+// the number of hidden characters.
+func (b *detailBuilder) diffLine(line string, maxRows int) []string {
+	rows := strings.Split(ansi.Hardwrap(line, b.width, true), "\n")
+	if len(rows) <= maxRows {
+		return rows
+	}
+	hidden := utf8.RuneCountInString(strings.Join(rows[maxRows-1:], ""))
+	marker := ansi.Truncate(fmt.Sprintf("… %d more characters", hidden), b.width, "…")
+	return append(rows[:maxRows-1], b.d.styles.Muted.Render(marker))
 }
 
 var hunkHeader = regexp.MustCompile(`^@@ -[0-9]+(,[0-9]+)? \+[0-9]+(,[0-9]+)? @@`)
