@@ -35,6 +35,7 @@ func (m *Model) lineCommands() []lineCommand {
 		{name: "close", run: (*Model).closePR},
 		{name: "merge force", run: (*Model).forceMerge},
 		{name: "q", run: (*Model).requestQuit},
+		{name: "queue", run: (*Model).openQueue},
 	}
 	for _, c := range m.commands {
 		out = append(out, lineCommand{name: c.Name, run: func(m *Model) tea.Cmd { return m.runCustom(c) }})

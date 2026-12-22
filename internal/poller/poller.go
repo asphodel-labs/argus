@@ -46,6 +46,7 @@ const updatesBuffer = 8
 
 // GH is the part of the gh client that the poller uses.
 type GH interface {
+	MergeQueue(context.Context, model.Repo, string, string) (gh.QueuePage, gh.RateLimit, error)
 	Search(ctx context.Context, q string, first int, after string) (gh.SearchResult, error)
 	SearchAll(ctx context.Context, q string) (gh.SearchResult, error)
 	NeedsMyReview(ctx context.Context) (gh.SearchResult, error)
@@ -99,8 +100,92 @@ type Section struct {
 	Total int
 }
 
+// QueueData is published only after every branch has been read in full.
+type QueueData struct {
+	Groups []BranchQueue
+	Total  int
+}
+
+type BranchQueue struct {
+	Repo    model.Repo
+	Branch  string
+	Entries []gh.QueueEntry
+}
+
+func (s *Snapshot) QueueLabel() string {
+	if s == nil || s.Queue == nil {
+		return "Queue unavailable"
+	}
+	return fmt.Sprintf("Queue %d", s.Queue.Total)
+}
+
+func (p *Poller) readQueues(ctx context.Context, now time.Time) *QueueData {
+	type target struct {
+		repo   model.Repo
+		branch string
+	}
+	seen := map[target]bool{}
+	result := &QueueData{}
+	for _, sec := range p.snapshot.Sections {
+		for _, pr := range sec.PRs {
+			key := target{pr.Repo, pr.BaseRef}
+			if seen[key] || pr.BaseRef == "" {
+				continue
+			}
+			seen[key] = true
+			group := BranchQueue{Repo: pr.Repo, Branch: pr.BaseRef}
+			if !p.readBranchQueue(ctx, now, &group) {
+				return nil
+			}
+			result.Groups = append(result.Groups, group)
+			result.Total += len(group.Entries)
+		}
+	}
+	return result
+}
+
+// readBranchQueue rejects incomplete pages and duplicate PRs if the queue
+// changes during pagination.
+func (p *Poller) readBranchQueue(ctx context.Context, now time.Time, group *BranchQueue) bool {
+	cursor := ""
+	numbers := map[int]bool{}
+	for {
+		if p.pausedUntil.After(now) || ctx.Err() != nil {
+			return false
+		}
+		page, rl, err := p.gh.MergeQueue(ctx, group.Repo, group.Branch, cursor)
+		if !rl.ResetAt.IsZero() {
+			p.noteRateLimit(rl)
+		}
+		if err != nil {
+			return false
+		}
+		for _, entry := range page.Nodes {
+			n := entry.PullRequest.Number
+			if n <= 0 || numbers[n] {
+				return false
+			}
+			numbers[n] = true
+			group.Entries = append(group.Entries, entry)
+		}
+		if !page.PageInfo.HasNextPage {
+			if len(group.Entries) != page.TotalCount {
+				return false
+			}
+			break
+		}
+		if len(page.Nodes) == 0 || page.PageInfo.EndCursor == "" || page.PageInfo.EndCursor == cursor {
+			return false
+		}
+		cursor = page.PageInfo.EndCursor
+	}
+	slices.SortFunc(group.Entries, func(a, b gh.QueueEntry) int { return a.Position - b.Position })
+	return true
+}
+
 // Snapshot is the state of all sections after a refresh or a load more.
 type Snapshot struct {
+	Queue       *QueueData // nil when unavailable
 	Sections    []Section
 	RefreshedAt time.Time
 	RateLimit   gh.RateLimit
@@ -724,9 +809,10 @@ func (p *Poller) query(s Scope) string {
 }
 
 // sendSnapshot sends a copy of the snapshot with the changed PR IDs. The
-// copy shares no slices with the poller, so a later load more does not
+// queue data is immutable. Copy the section slices so a later load more does not
 // change it.
 func (p *Poller) sendSnapshot(ctx context.Context, now time.Time, changed []string) {
+	p.snapshot.Queue = p.readQueues(ctx, now)
 	snap := *p.snapshot
 	snap.Changed = changed
 	if p.pausedUntil.After(now) {

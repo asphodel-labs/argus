@@ -490,3 +490,12 @@ func TestLoadStatsHookErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestQueueReserved(t *testing.T) {
+	_, err := Load(writeConfig(t, `[[commands]]
+name = "queue"
+run = "true"`))
+	if err == nil || !strings.Contains(err.Error(), "built-in") {
+		t.Fatal(err)
+	}
+}

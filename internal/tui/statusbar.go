@@ -20,6 +20,7 @@ const MessageTimeout = 4 * time.Second
 type StatusBar struct {
 	// Filters is the text of the active list filters. Empty means no filter.
 	Filters string
+	Queue   string
 	// LabelSort shows "sort: label" while the list sorts by label.
 	LabelSort   bool
 	LastRefresh time.Time
@@ -70,6 +71,9 @@ func (s *StatusBar) Render(width int, st Styles) string {
 		left = append(left, st.Muted.Render("loading…"))
 	default:
 		left = append(left, st.Muted.Render("refreshed "+s.LastRefresh.Local().Format("15:04")))
+	}
+	if s.Queue != "" {
+		left = append(left, s.Queue)
 	}
 	if !s.PausedUntil.IsZero() {
 		left = append(left, st.Error.Render("rate limit: paused until "+s.PausedUntil.Local().Format("15:04")))
