@@ -1,0 +1,12 @@
+{
+  "main": {"data":{"rateLimit":{"remaining":4321},"repository":{"mergeQueue":{"entries":{
+    "totalCount":2,"pageInfo":{"hasNextPage":true,"endCursor":"next"},
+    "nodes":[{"position":2,"pullRequest":{"number":98,"title":"Outside the list"}}]
+  }}}}},
+  "next": {"data":{"repository":{"mergeQueue":{"entries":{
+    "totalCount":2,"pageInfo":{"hasNextPage":false},
+    "nodes":[{"position":1,"pullRequest":{"number":42,"title":"First"}}]
+  }}}}},
+  "release": {"data":{"repository":{"mergeQueue":{"entries":{"totalCount":0,"nodes":[]}}}}},
+  "disabled": {"data":{"repository":{"mergeQueue":null}}}
+}

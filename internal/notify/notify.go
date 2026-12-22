@@ -84,7 +84,10 @@ func (n *Notifier) Process(ctx context.Context, snap *poller.Snapshot) error {
 	if getenv == nil {
 		getenv = os.Getenv
 	}
-	return Send(ctx, n.Runner, getenv(SessionEnv), events)
+	if snap.Queue == nil {
+		return Send(ctx, n.Runner, getenv(SessionEnv), events)
+	}
+	return send(ctx, n.Runner, getenv(SessionEnv), events, snap.QueueLabel())
 }
 
 // LoadSeen reads the seen state at path. found is false if the file does
@@ -141,6 +144,10 @@ func SaveSeen(path string, seen poller.Seen) error {
 // for the remainder. Send does nothing when sessionID is empty, which is
 // the case outside agterm.
 func Send(ctx context.Context, r execx.Runner, sessionID string, events []poller.Event) error {
+	return send(ctx, r, sessionID, events, "")
+}
+
+func send(ctx context.Context, r execx.Runner, sessionID string, events []poller.Event, queue string) error {
 	if sessionID == "" || len(events) == 0 {
 		return nil
 	}
@@ -159,6 +166,9 @@ func Send(ctx context.Context, r execx.Runner, sessionID string, events []poller
 
 	var errs []error
 	for _, nt := range notes {
+		if queue != "" {
+			nt.body += " · " + queue
+		}
 		_, stderr, code, err := r.Run(ctx, "agtermctl", "notify", nt.body, "--title", nt.title, "--target", sessionID)
 		switch {
 		case err != nil:

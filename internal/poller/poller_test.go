@@ -1295,3 +1295,85 @@ func TestPRPollChangeBeforeFailedCICall(t *testing.T) {
 		}
 	}
 }
+
+func (f *fakeGH) MergeQueue(context.Context, model.Repo, string, string) (gh.QueuePage, gh.RateLimit, error) {
+	return gh.QueuePage{}, gh.RateLimit{}, nil
+}
+
+type queueGH struct {
+	*fakeGH
+	calls              []string
+	fail, empty, pause bool
+}
+
+func (f *queueGH) MergeQueue(_ context.Context, repo model.Repo, branch, after string) (gh.QueuePage, gh.RateLimit, error) {
+	f.calls = append(f.calls, repo.FullName()+"/"+branch+after)
+	var page gh.QueuePage
+	rl := f.rl
+	if branch == "release" && f.fail {
+		return page, rl, errors.New("offline")
+	}
+	if f.empty {
+		return page, rl, nil
+	}
+	e := gh.QueueEntry{Position: 1}
+	e.PullRequest.Number = 40
+	page.TotalCount = 1
+	if branch == "main" {
+		page.TotalCount = 2
+		if after == "" {
+			e.Position = 2
+			e.PullRequest.Number = 99
+			page.PageInfo.HasNextPage = true
+			page.PageInfo.EndCursor = ":next"
+			if f.pause {
+				rl.Remaining = 1
+			}
+		}
+	}
+	page.Nodes = []gh.QueueEntry{e}
+	return page, rl, nil
+}
+
+func TestQueueRefresh(t *testing.T) {
+	f := &queueGH{fakeGH: newFakeGH()}
+	a := model.PR{ID: "a", Number: 1, Repo: model.Repo{Owner: "o", Name: "r"}, BaseRef: "main", State: "OPEN"}
+	b := a
+	b.ID, b.Number, b.BaseRef = "b", 2, "release"
+	f.reviewPRs = []model.PR{a, b}
+	f.minePRs = []model.PR{a}
+	p := New(f, Options{})
+	ctx := context.Background()
+	p.refresh(ctx, t0)
+	first := (<-p.Updates()).Snapshot
+	calls := []string{"o/r/main", "o/r/main:next", "o/r/release"}
+	if !slices.Equal(f.calls, calls) || first.Queue.Total != 3 || first.Queue.Groups[0].Entries[0].Position != 1 || first.Queue.Groups[0].Entries[1].PullRequest.Number != 99 {
+		t.Fatal(f.calls, first.Queue)
+	}
+	a.Title = "Updated"
+	f.summaries = map[int]model.PR{1: a, 2: b}
+	batch := func() *Snapshot {
+		f.calls = nil
+		p.markDue("a")
+		p.markDue("b")
+		p.refreshPRs(ctx, t0)
+		return (<-p.Updates()).Snapshot
+	}
+	f.fail = true
+	failed := batch()
+	if failed.Queue != nil || failed.Sections[0].PRs[0].Title != "Updated" || len(failed.Changed) != 2 || !slices.Equal(f.calls, calls) {
+		t.Fatal(failed, f.calls)
+	}
+	f.fail, f.empty = false, true
+	if got := batch(); got.QueueLabel() != "Queue 0" || len(f.calls) != 2 || first.Queue.Total != 3 {
+		t.Fatal(got, f.calls)
+	}
+	f.empty = false
+	if got := batch(); got.Queue.Total != 3 {
+		t.Fatal(got)
+	}
+	f.pause = true
+	if got := batch(); got.Queue != nil || len(f.calls) != 1 || got.PausedUntil != f.rl.ResetAt {
+		t.Fatal(got, f.calls)
+	}
+}

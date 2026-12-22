@@ -406,7 +406,7 @@ An error shows in the dialog, and the runs stay. Outside agterm, `L` shows "log 
 
 `:` opens the command line in place of the status bar. The line shows the command names that start with the text.
 `tab` completes the name, `enter` runs the command, and `esc` closes the line.
-A command other than `:q` acts on the PR in the detail pane. The PR detail must be loaded.
+A command other than `:q` and `:queue` acts on the PR in the detail pane. The PR detail must be loaded.
 
 | Command | Action |
 |---|---|
@@ -414,11 +414,18 @@ A command other than `:q` acts on the PR in the detail pane. The PR detail must 
 | `:ready` | Mark the draft PR ready for review. A PR that is not a draft shows "already ready". |
 | `:close` | Close the PR without a merge. A PR that is not open shows "the PR is not open". |
 | `:merge force` | Merge the PR and override the branch protection requirements (BLOCKED or BEHIND). The dialog shows a warning and never enables auto-merge. GitHub allows the merge only if you can bypass the requirements. |
+| `:queue` | Show [merge queues](#merge-queues). Scroll with `j`/`k` or the arrow keys and press `esc` to return to the selected PR. |
 | `:q` | Quit argus. If a dialog has unsent text, argus asks before it quits. |
 | `:<name>` | Run the custom command with this name. |
 
 An unknown name shows "unknown command: <name>".
 The status bar shows the result of the command. After a success, the PR detail loads again, and argus starts a full refresh of the list.
+
+## Merge queues
+
+`:queue` lists queued PRs in position order for each repository and base branch represented in the loaded sections. A pair counts once even when several sections contain it. The read-only dialog includes queued PRs outside the list and updates while open.
+
+argus reads all queue pages after a full refresh, a batch with at least one successful single-PR refresh, or loading more PRs. The status bar and agterm notifications show the same total, including `Queue 0` for empty queues. Queue changes alone send no notifications. If a read fails or a rate limit pause prevents completion, argus keeps the PR updates and shows `Queue unavailable` until a complete refresh succeeds.
 
 ## Custom commands
 
@@ -427,7 +434,7 @@ The command runs a shell template in the local clone of the PR repository.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `name` | required | The name for the command line, `:<name>`. It must be unique, must have no space, and must not be `draft`, `ready`, `close`, or `q`. |
+| `name` | required | The name for the command line, `:<name>`. It must be unique, must have no space, and must not be `draft`, `ready`, `close`, `queue`, or `q`. |
 | `key` | empty | An optional key sequence that runs the command, in the [keymap](#keymap) form: `"X"`, `"<C-t>"`, or `"<leader>x"`. It must not conflict with a keymap binding or with the key of another command: one must not start with the other. A Bubble Tea name such as `"ctrl+t"` is an error. Use `"<C-t>"`. The help shows the key under the PR actions, and the which-key popup shows a key behind the leader. |
 | `mode` | `background` | `background` or `overlay`. |
 | `run` | required | The shell template. |

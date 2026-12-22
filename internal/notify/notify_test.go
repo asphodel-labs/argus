@@ -317,3 +317,40 @@ func TestProcessQuietHours(t *testing.T) {
 		t.Errorf("calls = %q, want only the r2 review request", r.calls)
 	}
 }
+
+func TestQueueNotifications(t *testing.T) {
+	r := &fakeRunner{}
+	n := Notifier{Runner: r, Getenv: env("s"), SeenPath: filepath.Join(t.TempDir(), SeenFile), Me: "me"}
+	process := func(total int, ids ...string) {
+		snap := snapshot(model.CheckPending, 0, "", ids...)
+		snap.Queue = &poller.QueueData{Total: total}
+		if err := n.Process(context.Background(), snap); err != nil {
+			t.Fatal(err)
+		}
+	}
+	process(1)
+	process(2)
+	if len(r.calls) != 0 {
+		t.Fatal(r.calls)
+	}
+	process(7, "a", "b", "c", "d", "e", "f", "g")
+	if len(r.calls) != 5 || r.calls[4][2] != "3 more PR updates · Queue 7" {
+		t.Fatal(r.calls)
+	}
+	for _, call := range r.calls {
+		if !strings.HasSuffix(call[2], " · Queue 7") {
+			t.Fatal(call)
+		}
+	}
+	n.Quiet = config.QuietHours{Start: 60, End: 180}
+	n.Now = func() time.Time { return time.Date(2026, 1, 1, 2, 0, 0, 0, time.Local) }
+	process(0, "h")
+	if len(r.calls) != 5 {
+		t.Fatal(r.calls)
+	}
+	n.Quiet = config.QuietHours{}
+	process(0, "i")
+	if len(r.calls) != 6 || !strings.HasSuffix(r.calls[5][2], " · Queue 0") {
+		t.Fatal(r.calls)
+	}
+}

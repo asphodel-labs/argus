@@ -521,6 +521,7 @@ func (m *Model) handlePoller(u poller.Update) tea.Cmd {
 	m.followCursor()
 	cmds = append(cmds, m.syncDetail())
 	m.status.Err = nil
+	m.status.Queue = u.Snapshot.QueueLabel()
 	m.status.LastRefresh = u.Snapshot.RefreshedAt
 	m.status.PausedUntil = u.Snapshot.PausedUntil
 	if m.notifier != nil {
