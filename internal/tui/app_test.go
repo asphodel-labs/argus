@@ -981,9 +981,11 @@ func TestShortAndEmptyPaneMotions(t *testing.T) {
 		cursor := m.list.cursor
 		for tab := tabOverview; tab < tabCount; tab++ {
 			m.detail.setTab(tab)
-			press(m, "down", "j", "k", "up")
-			if m.detail.offset != 0 || m.list.cursor != cursor || m.detail.tab != tab || m.focus != FocusDetail {
-				t.Fatalf("tab %v offset %d cursor %d", tab, m.detail.offset, m.list.cursor)
+			for _, k := range []string{"down", "j", "k", "up"} {
+				press(m, k)
+				if m.detail.offset != 0 || m.list.cursor != cursor || m.detail.tab != tab || m.focus != FocusDetail {
+					t.Fatalf("PRs %d tab %v after %s: offset %d cursor %d tab %v focus %v", len(snap.Sections[0].PRs), tab, k, m.detail.offset, m.list.cursor, m.detail.tab, m.focus)
+				}
 			}
 		}
 	}
