@@ -108,7 +108,6 @@ func newDetailModel(t *testing.T, det Detailer, now func() time.Time, snap *poll
 	m := mustNew(t, Options{Detail: det, Styles: testStyles(t), Me: "me", Now: now})
 	run(m, m.update(tea.WindowSizeMsg{Width: 160, Height: 80}))
 	m.list.setSnapshot(snap)
-	run(m, m.syncDetail())
 	return m
 }
 
@@ -373,7 +372,8 @@ func TestDetailNoSelection(t *testing.T) {
 func TestDetailLoadingState(t *testing.T) {
 	m := newDetailModel(t, &fakeDetailer{}, fixedNow, detailSnapshot(fullPR()))
 	// Do not run the command, so the call does not return.
-	press(m, "j", "j")
+	press(m, "j")
+	m.Update(key("j"))
 	m.Update(key("enter"))
 	if got := ansi.Strip(m.detail.view()); got != "Overview  Discussions  CI\nLoading acme/api#42…" {
 		t.Fatalf("detail = %q, want the tab bar and the loading state", got)
@@ -425,23 +425,23 @@ func TestEnterFocusesDetailSpaceKeepsList(t *testing.T) {
 	}
 }
 
-func TestDetailCursorMoveSendsNoQuery(t *testing.T) {
+func TestDetailCursorMoveLoadsImmediately(t *testing.T) {
 	a := testPR("A", "acme/api", 1, "First", "alice")
 	b := testPR("B", "acme/api", 2, "Second", "bob")
 	det := &fakeDetailer{prs: map[string]model.PR{"A": a, "B": b}}
 	m := newDetailModel(t, det, fixedNow, detailSnapshot(a, b))
 
 	press(m, "j", "j", "j", "k", "G", "g", "g", "ctrl+d", "ctrl+u")
-	if n := det.callCount(); n != 0 {
-		t.Fatalf("calls after cursor moves = %d, want 0", n)
+	if n := det.callCount(); n != 2 {
+		t.Fatalf("calls after cursor moves = %d, want 2", n)
 	}
 	// Rows: section, group, A, B. The detail pane follows the cursor.
 	press(m, "g", "g", "j", "j", "space", "l", "j")
 	if pr, ok := m.Opened(); !ok || pr.ID != "B" || selectedID(t, m) != "B" {
 		t.Fatalf("opened %q %v, cursor on %s; want B open and the cursor on B", pr.ID, ok, selectedID(t, m))
 	}
-	// B is not cached, so the pane does not show the detail of A.
-	if got := detailText(m); got != "acme/api#2  Press enter to load." || det.callCount() != 1 {
+	// B is already cached.
+	if got := detailText(m); !strings.Contains(got, "Second") || det.callCount() != 2 {
 		t.Fatalf("calls %d, detail:\n%s", det.callCount(), got)
 	}
 	if m.Focus() != FocusList {
@@ -453,7 +453,7 @@ func TestDetailCursorMoveSendsNoQuery(t *testing.T) {
 	}
 	// Back on A, the cache serves the detail with no call.
 	press(m, "k")
-	if got := detailText(m); !strings.Contains(got, "First") || det.callCount() != 1 {
+	if got := detailText(m); !strings.Contains(got, "First") || det.callCount() != 2 {
 		t.Fatalf("calls %d, detail:\n%s", det.callCount(), got)
 	}
 	// The section and group rows keep the last PR.
@@ -461,20 +461,22 @@ func TestDetailCursorMoveSendsNoQuery(t *testing.T) {
 	if pr, ok := m.Opened(); !ok || pr.ID != "A" || !strings.Contains(detailText(m), "First") {
 		t.Fatalf("opened %q %v on the section row, want A", pr.ID, ok)
 	}
-	if n := det.callCount(); n != 1 {
-		t.Fatalf("calls = %d, want 1", n)
+	if n := det.callCount(); n != 2 {
+		t.Fatalf("calls = %d, want 2", n)
 	}
 }
 
-func TestDetailEnterLoadsUncachedPR(t *testing.T) {
+func TestDetailEnterSharesCursorLoad(t *testing.T) {
 	a := testPR("A", "acme/api", 1, "First", "alice")
 	det := &fakeDetailer{prs: map[string]model.PR{"A": a}}
 	m := newDetailModel(t, det, fixedNow, detailSnapshot(a))
-	press(m, "j", "j")
-	if got := detailText(m); got != "acme/api#1  Press enter to load." || det.callCount() != 0 {
+	press(m, "j")
+	_, load := m.Update(key("j"))
+	if got := detailText(m); got != "Loading acme/api#1…" || det.callCount() != 0 {
 		t.Fatalf("calls %d, detail %q", det.callCount(), got)
 	}
 	press(m, "enter")
+	run(m, load)
 	if got := detailText(m); !strings.Contains(got, "First") || det.callCount() != 1 {
 		t.Fatalf("calls %d, detail:\n%s", det.callCount(), got)
 	}
@@ -492,13 +494,14 @@ func TestDetailMouseAndFinderLoad(t *testing.T) {
 	m := newDetailModel(t, det, fixedNow, detailSnapshot(a, b))
 
 	// Rows: section, group, A, B. In a list of two lines the wheel moves
-	// the cursor to A with no call.
+	// the cursor to A and starts loading.
 	run(m, m.update(tea.WindowSizeMsg{Width: 160, Height: 5}))
-	wheel(m, 5, 1, tea.MouseWheelDown)
-	if pr, ok := m.Opened(); !ok || pr.ID != "A" || det.callCount() != 0 {
-		t.Fatalf("opened %q %v, calls %d after the wheel; want A and no call", pr.ID, ok, det.callCount())
+	_, load := m.Update(tea.MouseWheelMsg{X: 5, Y: 1, Button: tea.MouseWheelDown})
+	run(m, load)
+	if pr, ok := m.Opened(); !ok || pr.ID != "A" || det.callCount() != 1 {
+		t.Fatalf("opened %q %v, calls %d after the wheel; want A and one call", pr.ID, ok, det.callCount())
 	}
-	// A click on the row of A loads A. The top border takes line 0.
+	// A click on the row of A reuses A. The top border takes line 0.
 	run(m, m.update(tea.WindowSizeMsg{Width: 160, Height: 80}))
 	click(m, 5, rowIndex(t, m, m.list.rows[2].key)+1)
 	if got := det.calls; len(got) != 1 || got[0] != "A" {
@@ -579,17 +582,19 @@ func refreshedSnapshot(d time.Duration, prs ...model.PR) *poller.Snapshot {
 	return s
 }
 
-func TestDetailFirstSnapshotFetchesNothing(t *testing.T) {
+func TestDetailPreloadFirstSnapshot(t *testing.T) {
 	a := testPR("A", "acme/api", 1, "First", "alice")
 	det := &fakeDetailer{prs: map[string]model.PR{"A": a}}
 	m := newPolledModel(t, det, detailSnapshot(a))
-	press(m, "j", "j")
-	if n := det.callCount(); n != 0 {
-		t.Fatalf("calls = %d, want 0", n)
+	if m.detail.hasSel {
+		t.Fatal("preload opened a PR")
+	}
+	if n := det.callCount(); n != 1 {
+		t.Fatalf("calls = %d, want 1", n)
 	}
 }
 
-func TestDetailFullRefreshDropsCache(t *testing.T) {
+func TestDetailFullRefreshReusesCache(t *testing.T) {
 	a := testPR("A", "acme/api", 1, "First", "alice")
 	b := testPR("B", "acme/api", 2, "Second", "bob")
 	det := &fakeDetailer{prs: map[string]model.PR{"A": a, "B": b}}
@@ -601,31 +606,31 @@ func TestDetailFullRefreshDropsCache(t *testing.T) {
 		t.Fatalf("calls = %d, want 2", n)
 	}
 
-	// A full refresh with the same summaries loads only the shown PR.
+	// A full refresh with the same summaries reuses both entries.
 	poll(m, refreshedSnapshot(time.Minute, a, b))
-	if got := det.calls; len(got) != 3 || got[2] != "B" {
-		t.Fatalf("calls %v after a refresh, want [A B B]", got)
+	if got := det.calls; len(got) != 2 {
+		t.Fatalf("calls %v after a refresh, want [A B]", got)
 	}
 
-	// A full refresh with a newer summary of B also sends one call.
+	// A full refresh with a newer summary of B sends one call.
 	newer := b
 	newer.UpdatedAt = listNow.Add(2 * time.Minute)
 	newer.Title = "Second, changed"
 	det.prs["B"] = newer
 	poll(m, refreshedSnapshot(2*time.Minute, a, newer))
-	if got := det.calls; len(got) != 4 || got[3] != "B" {
-		t.Fatalf("calls %v after a refresh with a newer summary, want [A B B B]", got)
+	if got := det.calls; len(got) != 3 || got[2] != "B" {
+		t.Fatalf("calls %v after a refresh with a newer summary, want [A B B]", got)
 	}
 	if got := detailText(m); !strings.Contains(got, "Second, changed") {
 		t.Fatalf("detail does not show the new title:\n%s", got)
 	}
 
-	// The cache of A is gone. The newer B sorts first, so A is below it.
+	// A stays cached. The newer B sorts first, so A is below it.
 	press(m, "j")
 	if id := selectedID(t, m); id != "A" {
 		t.Fatalf("cursor on %s, want A", id)
 	}
-	if got := detailText(m); got != "acme/api#1  Press enter to load." || det.callCount() != 4 {
+	if got := detailText(m); !strings.Contains(got, "First") || det.callCount() != 3 {
 		t.Fatalf("calls %d, detail %q", det.callCount(), got)
 	}
 }
@@ -633,13 +638,16 @@ func TestDetailFullRefreshDropsCache(t *testing.T) {
 func TestDetailRefreshDuringCall(t *testing.T) {
 	a := testPR("A", "acme/api", 1, "First", "alice")
 	det := &fakeDetailer{prs: map[string]model.PR{"A": a}}
-	m := newPolledModel(t, det, detailSnapshot(a))
+	m := newDetailModel(t, det, fixedNow, detailSnapshot(a))
+	m.poller = newClosedPoller()
+	m.snapshot = m.list.snapshot
 
 	// Press enter on A and keep the call running.
-	press(m, "j", "j")
-	_, call := m.Update(key("enter"))
+	press(m, "j")
+	_, call := m.Update(key("j"))
+	press(m, "enter")
 	if call == nil {
-		t.Fatal("enter started no call")
+		t.Fatal("cursor started no call")
 	}
 	poll(m, refreshedSnapshot(time.Minute, a))
 	if got := detailText(m); got != "Loading acme/api#1…" || det.callCount() != 0 {
@@ -660,11 +668,11 @@ func TestDetailLoadMoreKeepsCache(t *testing.T) {
 
 	// A load more keeps RefreshedAt and adds B.
 	poll(m, detailSnapshot(a, b))
-	if n := det.callCount(); n != 1 {
-		t.Fatalf("calls = %d, want 1", n)
+	if n := det.callCount(); n != 2 {
+		t.Fatalf("calls = %d, want 2", n)
 	}
 	press(m, "j", "k")
-	if got := detailText(m); !strings.Contains(got, "First") || det.callCount() != 1 {
+	if got := detailText(m); !strings.Contains(got, "First") || det.callCount() != 2 {
 		t.Fatalf("calls %d, detail:\n%s", det.callCount(), got)
 	}
 }
@@ -706,20 +714,19 @@ func TestDetailShownPRLeavesList(t *testing.T) {
 	if id := selectedID(t, m); id != "B" {
 		t.Fatalf("cursor on %s, want B", id)
 	}
-	if got := detailText(m); got != "acme/api#2  Press enter to load." {
+	if got := detailText(m); !strings.Contains(got, "Second") {
 		t.Fatalf("detail %q", got)
 	}
-	// B had no cached detail, so the refresh sends no call. A is not shown,
-	// so it gets no call.
-	if got := det.calls; len(got) != 1 || got[0] != "A" {
-		t.Fatalf("calls %v after the refresh, want [A]", got)
+	// The comment mark alone does not change UpdatedAt.
+	if got := det.calls; len(got) != 2 || got[1] != "B" {
+		t.Fatalf("calls %v after the refresh, want [A B]", got)
 	}
 	if !m.list.marks["B"].Activity {
 		t.Fatalf("marks %v, want Activity on B while the cursor is on it", m.list.marks)
 	}
 }
 
-func TestDetailShownPRLeavesListReloadsCursorPR(t *testing.T) {
+func TestDetailShownPRLeavesListReusesCursorPR(t *testing.T) {
 	a := testPR("A", "acme/api", 1, "First", "alice")
 	b := testPR("B", "acme/api", 2, "Second", "bob")
 	det := &fakeDetailer{prs: map[string]model.PR{"A": a, "B": b}}
@@ -727,18 +734,18 @@ func TestDetailShownPRLeavesListReloadsCursorPR(t *testing.T) {
 
 	// Rows: section, group, A, B. Load B, then load and show A.
 	press(m, "j", "j", "j", "space", "l", "k", "space", "l")
-	if got := det.calls; len(got) != 2 || got[1] != "A" {
-		t.Fatalf("calls %v, want [B A]", got)
+	if got := det.calls; len(got) != 2 || got[1] != "B" {
+		t.Fatalf("calls %v, want [A B]", got)
 	}
 
 	// A refresh drops A. The cursor lands on B, which had a cached detail,
-	// so the refresh reloads B and not A.
+	// so the refresh reuses B.
 	poll(m, refreshedSnapshot(time.Minute, b))
 	if id := selectedID(t, m); id != "B" {
 		t.Fatalf("cursor on %s, want B", id)
 	}
-	if got := det.calls; len(got) != 3 || got[2] != "B" {
-		t.Fatalf("calls %v after the refresh, want [B A B]", got)
+	if got := det.calls; len(got) != 2 {
+		t.Fatalf("calls %v after the refresh, want [A B]", got)
 	}
 	if got := detailText(m); !strings.Contains(got, "Second") {
 		t.Fatalf("detail does not show B:\n%s", got)
@@ -755,13 +762,13 @@ func TestDetailRefreshCursorOnSectionRow(t *testing.T) {
 	// pane keeps A.
 	press(m, "j", "j", "space", "l", "k", "k")
 
-	// The refresh reloads A, which the pane still shows.
+	// The refresh keeps A, which the pane still shows.
 	poll(m, refreshedSnapshot(time.Minute, a, b))
 	if pr, ok := m.Opened(); !ok || pr.ID != "A" {
 		t.Fatalf("opened %q %v, want A", pr.ID, ok)
 	}
-	if got := det.calls; len(got) != 2 || got[1] != "A" {
-		t.Fatalf("calls %v after the refresh, want [A A]", got)
+	if got := det.calls; len(got) != 2 || got[1] != "B" {
+		t.Fatalf("calls %v after the refresh, want [A B]", got)
 	}
 	if got := detailText(m); !strings.Contains(got, "First") {
 		t.Fatalf("detail does not show A:\n%s", got)
@@ -775,7 +782,7 @@ func TestDetailErrorState(t *testing.T) {
 	det.setErr("A", errors.New("PR detail acme/api#1: HTTP 502\nmore text"))
 	m := newDetailModel(t, det, fixedNow, detailSnapshot(a, b))
 
-	press(m, "j", "j", "enter")
+	press(m, "j", "j")
 	got := detailText(m)
 	for _, want := range []string{"Cannot load acme/api#1", "HTTP 502", "Press enter on the PR to retry."} {
 		if !strings.Contains(got, want) {
@@ -786,7 +793,7 @@ func TestDetailErrorState(t *testing.T) {
 		t.Errorf("error state shows more than the first line:\n%s", got)
 	}
 	// Other messages do not repeat the failed call.
-	press(m, "l", "j", "h", "j", "k")
+	press(m, "k", "j")
 	if n := det.callCount(); n != 1 {
 		t.Fatalf("calls = %d, want 1", n)
 	}
@@ -972,41 +979,6 @@ func TestDetailTeatestFold(t *testing.T) {
 	m := finalModel(t, tm)
 	if m.detail.cur != 1 {
 		t.Fatalf("cur = %d, want 1", m.detail.cur)
-	}
-}
-
-func TestDetailAutoLoadAfterCursorStops(t *testing.T) {
-	a := testPR("A", "acme/api", 1, "First", "alice")
-	b := testPR("B", "acme/api", 2, "Second", "bob")
-	det := &fakeDetailer{prs: map[string]model.PR{"A": a, "B": b}}
-	m := newDetailModel(t, det, fixedNow, detailSnapshot(a, b))
-	m.autoLoadDelay = time.Millisecond
-
-	// Rows: section, group, A, B. Each cursor move starts a timer.
-	_, cmd := m.Update(key("j"))
-	if cmd != nil {
-		t.Fatal("the group row started a timer")
-	}
-	_, cmd = m.Update(key("j"))
-	if cmd == nil {
-		t.Fatal("the cursor on uncached A started no timer")
-	}
-	m.Update(key("j"))
-	// The timer of A ends after the cursor left A: no call.
-	run(m, cmd)
-	if n := det.callCount(); n != 0 {
-		t.Fatalf("calls after a stale timer = %d, want 0", n)
-	}
-	// The timer of B ends with the cursor on B: B loads.
-	run(m, func() tea.Msg { return autoLoadMsg{id: "B"} })
-	if got := detailText(m); !strings.Contains(got, "Second") || det.callCount() != 1 {
-		t.Fatalf("calls %d, detail:\n%s", det.callCount(), got)
-	}
-	// A cached PR starts no timer.
-	press(m, "k")
-	_, cmd = m.Update(key("j"))
-	if cmd != nil {
-		t.Fatal("the cursor on cached B started a timer")
 	}
 }
 
@@ -1372,9 +1344,7 @@ func TestNextPrevPR(t *testing.T) {
 
 	// Rows: section, group, A, section, group, B.
 	press(m, "j", "j", "enter", "l", "j")
-	// A long delay: press runs each command, so an auto load timer blocks
-	// the test. ] and [ must load at once.
-	m.autoLoadDelay = time.Hour
+
 	if m.detail.tab != tabDiscussions || m.detail.cur != 0 || m.Focus() != FocusDetail {
 		t.Fatalf("setup: tab %v cur %d focus %v", m.detail.tab, m.detail.cur, m.Focus())
 	}
@@ -1470,5 +1440,86 @@ func TestCurrentItemOutsideDiscussions(t *testing.T) {
 	}
 	if !strings.HasPrefix(ansi.Strip(d.lines[d.items[1].line]), "›") {
 		t.Fatalf("item 1 is not current: %q", ansi.Strip(d.lines[d.items[1].line]))
+	}
+}
+
+func TestDetailPreloadPriority(t *testing.T) {
+	det := &fakeDetailer{prs: map[string]model.PR{}}
+	var prs []model.PR
+	for i, id := range []string{"A", "B", "C", "D", "E", "F"} {
+		pr := testPR(id, "acme/api", i+1, id, "alice")
+		det.prs[id] = pr
+		prs = append(prs, pr)
+	}
+	snap := detailSnapshot(prs...)
+	m := newDetailModel(t, det, fixedNow, snap)
+	m.list.toggleFold()
+	snap.Sections = append(snap.Sections, poller.Section{PRs: prs[:1]})
+	batch := m.syncDetail()().(tea.BatchMsg)
+	if len(batch) != 2 || len(m.detail.pending) != 4 {
+		t.Fatalf("started %d, pending %v", len(batch), m.detail.order)
+	}
+	m.list.toggleFold()
+	press(m, "j", "j", "j", "j", "j", "j", "space", "l")
+	if selectedID(t, m) != "E" || det.callCount() != 0 {
+		t.Fatalf("selection %s calls %v", m.cursorID, det.calls)
+	}
+	m.list.setSnapshot(detailSnapshot(prs[:5]...))
+	run(m, m.syncDetail())
+	run(m, batch[0])
+	run(m, batch[1])
+	if strings.Join(det.calls, "") != "AECDB" || m.detail.sel.ID != "E" || m.Focus() != FocusList {
+		t.Fatalf("calls %v, opened %s, focus %v", det.calls, m.detail.sel.ID, m.Focus())
+	}
+}
+
+func TestDetailPreloadObsolete(t *testing.T) {
+	a := testPR("A", "acme/api", 1, "First", "alice")
+	det := &fakeDetailer{prs: map[string]model.PR{"A": a}}
+	m := newDetailModel(t, det, fixedNow, detailSnapshot(a))
+	old := m.syncDetail()()
+	for i := 1; i <= 2; i++ {
+		a.UpdatedAt = listNow.Add(time.Duration(i) * time.Minute)
+		m.list.setSnapshot(detailSnapshot(a))
+		run(m, m.syncDetail())
+	}
+	det.prs["A"] = a
+	_, next := m.Update(old)
+	if _, ok := m.detail.cache["A"]; ok || next == nil {
+		t.Fatal("obsolete detail accepted or follow-up missing")
+	}
+	run(m, next)
+	run(m, m.syncDetail())
+	if det.callCount() != 2 || !m.detail.cache["A"].summary.matches(a) {
+		t.Fatalf("calls %v", det.calls)
+	}
+	for _, invalidate := range []func() tea.Cmd{
+		func() tea.Cmd { m.list.setSnapshot(changedSnapshot([]string{"A"}, a)); return m.syncDetail() },
+		func() tea.Cmd { return m.refreshDetail("A") },
+	} {
+		before := det.callCount()
+		pending := invalidate()
+		run(m, invalidate())
+		run(m, pending)
+		if det.callCount() != before+2 {
+			t.Fatalf("calls %v", det.calls)
+		}
+	}
+}
+
+func TestDetailPreloadFailure(t *testing.T) {
+	a := testPR("A", "acme/api", 1, "First", "alice")
+	b := testPR("B", "acme/api", 2, "Second", "bob")
+	c := testPR("C", "acme/api", 3, "Third", "carol")
+	det := &fakeDetailer{prs: map[string]model.PR{"A": a, "B": b, "C": c}}
+	det.setErr("A", errors.New("offline"))
+	m := newPolledModel(t, det, detailSnapshot(a, b, c))
+	if strings.Join(det.calls, "") != "ACB" || m.detail.errs["A"] == nil {
+		t.Fatalf("calls %v", det.calls)
+	}
+	det.setErr("A", nil)
+	poll(m, refreshedSnapshot(time.Minute, a, b, c))
+	if strings.Join(det.calls, "") != "ACBA" || m.detail.errs["A"] != nil {
+		t.Fatalf("retry calls %v", det.calls)
 	}
 }

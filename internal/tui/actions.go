@@ -138,21 +138,21 @@ func (m *Model) topDialog() Dialog {
 	return nil
 }
 
-// refreshDetail drops the cached detail of the PR and loads it again if
-// the PR is selected. The list summary updates with the poller refresh
-// that handleActionDone requests.
+// refreshDetail invalidates even a call started before the action succeeded.
 func (m *Model) refreshDetail(id string) tea.Cmd {
 	d := &m.detail
 	delete(d.cache, id)
 	delete(d.errs, id)
-	if !d.hasSel || d.sel.ID != id {
+	pr, ok := m.list.findPR(id)
+	if d.hasSel && d.sel.ID == id {
+		d.dirty = true
+		pr, ok = d.sel, true
+	}
+	if !ok || m.detailer == nil {
 		return nil
 	}
-	d.dirty = true
-	if m.detailer == nil || d.loading[id] {
-		return nil
-	}
-	return m.fetchDetail(d.sel)
+	d.enqueue(pr, true)
+	return m.startDetails()
 }
 
 // prRef returns "owner/name#n".

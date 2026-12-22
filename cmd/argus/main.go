@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/cli/go-gh/v2/pkg/api"
@@ -121,7 +120,7 @@ func run() error {
 	m, err := tui.New(tui.Options{Context: ctx, Poller: p, Notifier: newNotifier(cfg, notifier), Detail: client, Styles: styles,
 		Search: client, Orgs: cfg.Orgs, GitHub: client, Merges: merges, Runner: execx.Exec{}, Cloner: worktrees, Reviewer: reviewer, Launcher: launcher,
 		Commands: cfg.Commands, Commander: commander, LogViewer: commander,
-		Me: cfg.User, BotLogins: cfg.BotLogins, AutoLoadDelay: time.Second, Keymap: km,
+		Me: cfg.User, BotLogins: cfg.BotLogins, Keymap: km,
 	})
 	if err != nil {
 		return fmt.Errorf("config %s: %w", *configPath, err)

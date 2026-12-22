@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/charmbracelet/x/ansi"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -663,65 +662,22 @@ func TestPollerChangedSnapshotMarksAndReloadsShownPR(t *testing.T) {
 	a := testPR("A", "acme/api", 1, "First", "alice")
 	b := testPR("B", "acme/api", 2, "Second", "bob")
 	det := &fakeDetailer{prs: map[string]model.PR{"A": a, "B": b}}
-	p := newFakePoller()
-	tm := newTestProgram(t, Options{Poller: p, Detail: det, Me: "me", Now: fixedNow})
-	p.ch <- poller.Update{Snapshot: detailSnapshot(a, b)}
-	waitForText(t, tm, "First", "Second")
-
-	// Rows: section, group, A, B. Load A and B, and show B.
-	for _, k := range []string{"j", "j", "space", "l"} {
-		tm.Send(key(k))
-	}
-	waitCalls(t, det, 1)
-	for _, k := range []string{"j", "space", "l"} {
-		tm.Send(key(k))
-	}
-	waitCalls(t, det, 2)
-
-	// A changed, and the pane shows B: A gets its mark and no call.
-	a2 := commented(a, "carol")
+	m := newPolledModel(t, det, detailSnapshot(a, b))
+	press(m, "j", "j", "j")
+	a2, b2 := commented(a, "carol"), commented(b, "carol")
 	a2.Title = "First, changed"
-	p.ch <- poller.Update{Snapshot: changedSnapshot([]string{"A"}, a2, b)}
-	// The list cuts the title to its column width.
-	waitForText(t, tm, "First, ch")
-
-	// B changed, and the pane shows B: B gets a reload.
-	b2 := commented(b, "carol")
-	b2.Title = "Second, changed"
-	det.mu.Lock()
+	det.prs["A"] = a2
+	poll(m, changedSnapshot([]string{"A"}, a2, b))
 	det.prs["B"] = b2
-	det.mu.Unlock()
-	p.ch <- poller.Update{Snapshot: changedSnapshot([]string{"B"}, a2, b2)}
-	waitCalls(t, det, 3)
-
-	tm.Send(key("q"))
-	m := finalModel(t, tm)
+	poll(m, changedSnapshot([]string{"B"}, a2, b2))
 	if !m.list.marks["A"].Activity || !m.list.marks["B"].Activity {
 		t.Errorf("marks %v, want Activity on A and B", m.list.marks)
 	}
-	det.mu.Lock()
-	calls := slices.Clone(det.calls)
-	det.mu.Unlock()
-	if fmt.Sprint(calls) != "[A B B]" {
-		t.Errorf("calls = %v, want [A B B]: no reload of A, which the pane does not show", calls)
-	}
-	if _, ok := m.detail.cache["A"]; ok {
-		t.Error("cache keeps the detail of the changed PR A")
+	if fmt.Sprint(det.calls) != "[A B A B]" || m.detail.cache["A"].pr.Title != a2.Title || m.detail.sel.ID != "B" {
+		t.Errorf("calls %v, cached title %q, shown %s", det.calls, m.detail.cache["A"].pr.Title, m.detail.sel.ID)
 	}
 	if m.status.LastRefresh != listNow {
 		t.Errorf("LastRefresh = %v, want the RefreshedAt of the full refresh", m.status.LastRefresh)
-	}
-}
-
-// waitCalls waits until the detailer got n calls.
-func waitCalls(t *testing.T, det *fakeDetailer, n int) {
-	t.Helper()
-	deadline := time.Now().Add(waitTimeout)
-	for det.callCount() < n {
-		if time.Now().After(deadline) {
-			t.Fatalf("detail calls = %d, want %d", det.callCount(), n)
-		}
-		time.Sleep(5 * time.Millisecond)
 	}
 }
 

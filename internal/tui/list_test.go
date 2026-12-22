@@ -581,7 +581,7 @@ func TestListEnterAndSpaceOpenPR(t *testing.T) {
 	tm := newTestProgram(t, Options{Poller: p, Detail: det, Me: "me", BotLogins: []string{"renovate"}, Now: fixedNow})
 	p.ch <- poller.Update{Snapshot: listSnapshot()}
 	waitForText(t, tm, "Fix login")
-	// The cursor moves to R2 and R1 with no detail query.
+	// Move through R2 to R1 while details preload.
 	for _, k := range []string{"j", "j", "j", "j"} {
 		tm.Send(key(k))
 	}
@@ -598,8 +598,12 @@ func TestListEnterAndSpaceOpenPR(t *testing.T) {
 	waitForText(t, tm, "acme/api#4 · me")
 	tm.Send(key("q"))
 	m := finalModel(t, tm)
-	if got := det.calls; !slices.Equal(got, []string{"R1", "M2"}) {
-		t.Fatalf("detail calls %v, want [R1 M2]", got)
+	counts := map[string]int{}
+	for _, id := range det.calls {
+		counts[id]++
+	}
+	if counts["R1"] != 1 || counts["M2"] != 1 {
+		t.Fatalf("detail calls %v, want R1 and M2 once each", det.calls)
 	}
 	if pr, ok := m.Opened(); !ok || pr.ID != "M2" || m.Focus() != FocusList {
 		t.Fatalf("opened %q %v, focus %v", pr.ID, ok, m.Focus())

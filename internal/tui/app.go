@@ -136,10 +136,7 @@ type Options struct {
 	// OpenCommand is the command that opens a URL. It is "open" on macOS
 	// and "xdg-open" on other systems when empty.
 	OpenCommand string
-	// AutoLoadDelay is the time that the list cursor stays on an uncached
-	// PR before the detail pane loads it. Zero disables the auto load.
-	AutoLoadDelay time.Duration
-	Styles        Styles
+	Styles      Styles
 	// Keymap holds the key bindings. It is keymap.Default when nil.
 	Keymap *keymap.Keymap
 	// Me is the login of the user. It drives the derived PR status.
@@ -189,8 +186,6 @@ type Model struct {
 	// cursorID is the ID of the PR under the list cursor at the last
 	// followCursor step, or "" for a row that is not a PR row.
 	cursorID string
-	// autoLoadDelay is Options.AutoLoadDelay.
-	autoLoadDelay time.Duration
 
 	// notifying is true while a Notifier.Process call runs. The calls run
 	// one at a time and in order. pendingNotify is the newest snapshot that
@@ -222,30 +217,29 @@ func New(opts Options) (*Model, error) {
 		openCmd = openCommand()
 	}
 	m := &Model{
-		ctx:           ctx,
-		github:        opts.GitHub,
-		searcher:      opts.Search,
-		orgs:          opts.Orgs,
-		merges:        opts.Merges,
-		runner:        opts.Runner,
-		cloner:        opts.Cloner,
-		reviewer:      opts.Reviewer,
-		launcher:      opts.Launcher,
-		commands:      opts.Commands,
-		commander:     opts.Commander,
-		logViewer:     opts.LogViewer,
-		openCmd:       openCmd,
-		autoLoadDelay: opts.AutoLoadDelay,
-		pbcopy:        runtime.GOOS == "darwin",
-		poller:        opts.Poller,
-		notifier:      opts.Notifier,
-		detailer:      opts.Detail,
-		styles:        opts.Styles,
-		keys:          keymap.NewEngine(km),
-		width:         80,
-		height:        24,
-		list:          newListPane(opts.Me, opts.BotLogins, opts.Now),
-		detail:        newDetailPane(opts.Me, opts.Now, opts.Styles),
+		ctx:       ctx,
+		github:    opts.GitHub,
+		searcher:  opts.Search,
+		orgs:      opts.Orgs,
+		merges:    opts.Merges,
+		runner:    opts.Runner,
+		cloner:    opts.Cloner,
+		reviewer:  opts.Reviewer,
+		launcher:  opts.Launcher,
+		commands:  opts.Commands,
+		commander: opts.Commander,
+		logViewer: opts.LogViewer,
+		openCmd:   openCmd,
+		pbcopy:    runtime.GOOS == "darwin",
+		poller:    opts.Poller,
+		notifier:  opts.Notifier,
+		detailer:  opts.Detail,
+		styles:    opts.Styles,
+		keys:      keymap.NewEngine(km),
+		width:     80,
+		height:    24,
+		list:      newListPane(opts.Me, opts.BotLogins, opts.Now),
+		detail:    newDetailPane(opts.Me, opts.Now, opts.Styles),
 
 		reviewing: map[string]bool{},
 	}
@@ -305,20 +299,16 @@ func (m *Model) Init() tea.Cmd {
 	return waitForUpdate(m.poller.Updates())
 }
 
-// Update handles one message. After each message the detail pane follows
-// the list cursor, and the opened PR gets its newest summary from the
-// snapshot.
+// Update handles one message and follows changes to the list cursor.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.update(msg)
 	if len(m.dialogs) > 0 {
 		// The keymap and the prefix work only when no dialog is open.
 		m.keys.Reset()
 	}
-	if load := m.followCursor(); load != nil {
-		cmd = tea.Batch(cmd, load)
-	}
-	if sync := m.syncDetail(); sync != nil {
-		cmd = tea.Batch(cmd, sync)
+	if m.followCursor() && m.detailer != nil && m.detail.errs[m.cursorID] == nil {
+		m.detail.enqueue(m.detail.sel, false)
+		cmd = tea.Batch(cmd, m.startDetails())
 	}
 	return m, cmd
 }
@@ -362,9 +352,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.detail.showCompose()
 		}
 	case detailLoadedMsg:
-		m.detail.loaded(msg)
-	case autoLoadMsg:
-		return m.autoLoad(msg.id)
+		return m.detailLoaded(msg)
 	case clearMessageMsg:
 		m.status.clearMessage(msg.id)
 	case commandLineMsg:
@@ -528,15 +516,8 @@ func (m *Model) handlePoller(u poller.Update) tea.Cmd {
 	}
 	m.snapshot = u.Snapshot
 	m.list.setSnapshot(u.Snapshot)
-	// The new rows can put the cursor on another PR. The pane follows the
-	// cursor before the cache drop, so that the reload goes to the PR that
-	// the pane shows after the refresh.
-	if load := m.followCursor(); load != nil {
-		cmds = append(cmds, load)
-	}
-	if (full && m.detail.dropCache()) || (single && m.detail.dropEntries(u.Snapshot.Changed)) {
-		cmds = append(cmds, m.reloadShown())
-	}
+	m.followCursor()
+	cmds = append(cmds, m.syncDetail())
 	m.status.Err = nil
 	m.status.LastRefresh = u.Snapshot.RefreshedAt
 	m.status.PausedUntil = u.Snapshot.PausedUntil
