@@ -1,0 +1,8 @@
+format = 1
+name = "cm/queue-02"
+author = "CM"
+created = "2026-12-22T22:11:09Z"
+base = "e43b0d9f4f918175b6eba9b94251e4f15b977399"
+status = "open"
+head = "e43b0d9f4f918175b6eba9b94251e4f15b977399"
+external_id = "queue#02"
