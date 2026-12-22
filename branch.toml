@@ -5,4 +5,12 @@ created = "2026-12-22T14:14:40Z"
 base = "2f7b8755d8bf5720e4516e3bf44dced91d627868"
 status = "open"
 head = "ffd01387a8c0ae323708b277aa04f3379b62da39"
+ready_head = "ffd01387a8c0ae323708b277aa04f3379b62da39"
 external_id = "preloadbar#01"
+
+[[revisions]]
+n = 1
+head = "ffd01387a8c0ae323708b277aa04f3379b62da39"
+base = "2f7b8755d8bf5720e4516e3bf44dced91d627868"
+time = "2026-12-22T14:14:43Z"
+desc = "15db58bfd3456b44"
