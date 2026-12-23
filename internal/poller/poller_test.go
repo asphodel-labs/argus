@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/cli/go-gh/v2/pkg/api"
 
 	"github.com/asphodel-labs/argus/internal/gh"
 	"github.com/asphodel-labs/argus/internal/model"
@@ -1491,7 +1494,40 @@ func TestPRCachePartialQueue(t *testing.T) {
 	}
 }
 
+type teamReviewTransport struct{}
+
+func (teamReviewTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	w := httptest.NewRecorder()
+	w.Header().Set("Content-Type", "application/json")
+	// The same PR is returned by the repository-scoped review search.
+	if _, err := fmt.Fprint(w, `{"data":{"viewer":{"login":"me"},"repository":{"pullRequest":{
+		"id":"p","state":"OPEN","title":"changed","reviewRequests":{"nodes":[{"requestedReviewer":{"__typename":"Team"}}]}
+	}},"search":{"issueCount":1,"nodes":[{"id":"p"}]}}}`); err != nil {
+		return nil, err
+	}
+	return w.Result(), nil
+}
+
 func TestFollowUpSingleRefresh(t *testing.T) {
+	t.Run("active team request", func(t *testing.T) {
+		c, err := gh.New(api.ClientOptions{Host: "github.com", AuthToken: "test-token", Transport: teamReviewTransport{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fresh, _, err := c.PRSummary(context.Background(), model.Repo{Owner: "a", Name: "b"}, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := Poller{snapshot: &Snapshot{Sections: []Section{
+			{Scope: Scope{Kind: ScopeNeedsReview}, Total: 1, PRs: []model.PR{{ID: "p", State: "OPEN", FollowUp: true}}},
+		}}}
+		p.replacePR("p", fresh)
+		review := p.snapshot.Sections[0]
+		if review.Total != 1 || len(review.PRs) != 1 || review.PRs[0].Title != "changed" || review.PRs[0].FollowUp {
+			t.Fatal(review)
+		}
+	})
+
 	for _, only := range []bool{false, true} {
 		for _, state := range []string{"CLOSED", "MERGED"} {
 			old := model.PR{ID: "p", State: "OPEN", FollowUp: true, FollowUpOnly: only}
