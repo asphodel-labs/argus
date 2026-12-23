@@ -180,6 +180,7 @@ type Model struct {
 	help          bool
 	dialogs       []Dialog
 	status        StatusBar
+	toast         reviewToast
 	snapshot      *poller.Snapshot
 	list          listPane
 	detail        detailPane
@@ -357,6 +358,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.detailLoaded(msg)
 	case clearMessageMsg:
 		m.status.clearMessage(msg.id)
+	case clearReviewToastMsg:
+		if msg.id == m.toast.id {
+			m.toast.text = ""
+		}
 	case commandLineMsg:
 		return m.handleCommandLine(msg)
 	case finderPickMsg:
@@ -410,6 +415,12 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.help = false
 		return nil
 	}
+	// Dispatch clears the prefix on a match. Modified shortcuts can
+	// carry the same associated text as a standalone p or P.
+	singleKey := s
+	if len(m.keys.Pending()) != 0 || msg.Mod&(tea.ModCtrl|tea.ModAlt|tea.ModMeta|tea.ModSuper|tea.ModHyper) != 0 {
+		singleKey = ""
+	}
 	r := feedNavigation(&m.keys, msg)
 	if r.Pending {
 		return m.keys.Wait()
@@ -417,12 +428,12 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	if r.Action == "" {
 		return nil
 	}
-	return m.runAction(r.Action)
+	return m.runAction(r.Action, singleKey)
 }
 
 // runAction runs a bound action. While the help shows, only the global
 // actions work.
-func (m *Model) runAction(a keymap.Action) tea.Cmd {
+func (m *Model) runAction(a keymap.Action, singleKey string) tea.Cmd {
 	switch a {
 	case keymap.ActQuit:
 		return m.requestQuit()
@@ -465,7 +476,7 @@ func (m *Model) runAction(a keymap.Action) tea.Cmd {
 	case keymap.ActPrevPR:
 		return m.stepPR(-1)
 	}
-	if cmd, ok := m.handlePRAction(a); ok {
+	if cmd, ok := m.handlePRAction(a, singleKey); ok {
 		return cmd
 	}
 	if m.focus == FocusList {
@@ -603,7 +614,8 @@ func (m *Model) panes(height int) string {
 	listWidth, _ := m.layout()
 	list := m.pane(FocusList, listWidth, height, m.list.view(listWidth-2, m.styles, m.focus == FocusList))
 	detail := m.pane(FocusDetail, m.detailWidth(listWidth), height, m.detail.view())
-	return lipgloss.JoinHorizontal(lipgloss.Top, list, detail)
+	panes := lipgloss.JoinHorizontal(lipgloss.Top, list, detail)
+	return m.toast.overlay(panes, m.width, m.styles.ReviewToast)
 }
 
 func (m *Model) pane(f Focus, width, height int, content string) string {

@@ -38,7 +38,7 @@ func (m *Model) lineCommands() []lineCommand {
 		{name: "queue", run: (*Model).openQueue},
 	}
 	for _, c := range m.commands {
-		out = append(out, lineCommand{name: c.Name, run: func(m *Model) tea.Cmd { return m.runCustom(c) }})
+		out = append(out, lineCommand{name: c.Name, run: func(m *Model) tea.Cmd { return m.runCustom(c, false) }})
 	}
 	return out
 }
@@ -230,7 +230,7 @@ func (m *Model) closePR() tea.Cmd {
 // PR. The commander returns the text "<name>: done", and the action
 // message adds ": done" to the description, so the action ignores the
 // text. A missing clone opens the clone prompt (handleActionDone).
-func (m *Model) runCustom(c config.Command) tea.Cmd {
+func (m *Model) runCustom(c config.Command, confirm bool) tea.Cmd {
 	if !m.detail.hasSel {
 		return m.status.SetMessage("move the cursor to a PR")
 	}
@@ -241,9 +241,13 @@ func (m *Model) runCustom(c config.Command) tea.Cmd {
 	if !loaded {
 		return m.status.SetMessage("the PR detail is not loaded yet")
 	}
-	pr, commander := detail.pr, m.commander
-	return m.action(nil, pr.ID, c.Name, true, func(ctx context.Context) (string, error) {
+	ctx, pr, commander := m.ctx, detail.pr, m.commander
+	var toast string
+	if confirm {
+		toast = reviewToastText(c.Name+" done", pr.Number)
+	}
+	return func() tea.Msg {
 		_, err := commander.Run(ctx, c, pr)
-		return "", err
-	})
+		return actionDoneMsg{prID: pr.ID, desc: c.Name, refresh: true, err: err, toast: toast}
+	}
 }

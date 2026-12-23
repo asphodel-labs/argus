@@ -19,20 +19,25 @@ type Launcher interface {
 
 // claudeDoneMsg carries the result of one Claude launch.
 type claudeDoneMsg struct {
-	pr  model.PR
-	wt  review.Worktree
-	err error
+	pr    model.PR
+	wt    review.Worktree
+	err   error
+	toast string
 }
 
 // launchClaude starts the Claude session for the PR detail in a command.
-func (m *Model) launchClaude(pr model.PR) tea.Cmd {
+func (m *Model) launchClaude(pr model.PR, confirm bool) tea.Cmd {
 	if m.launcher == nil {
 		return m.status.SetMessage("Claude launch is not available")
 	}
 	ctx, l := m.ctx, m.launcher
+	var toast string
+	if confirm {
+		toast = reviewToastText("Review started", pr.Number)
+	}
 	run := func() tea.Msg {
 		wt, err := l.Launch(ctx, pr)
-		return claudeDoneMsg{pr: pr, wt: wt, err: err}
+		return claudeDoneMsg{pr: pr, wt: wt, err: err, toast: toast}
 	}
 	return tea.Batch(m.status.SetMessage("claude: start "+prRef(pr)), run)
 }
@@ -52,7 +57,11 @@ func (m *Model) handleClaudeDone(msg claudeDoneMsg) tea.Cmd {
 	case msg.err != nil:
 		return m.status.SetMessage("claude " + ref + " failed: " + firstLine(msg.err.Error()))
 	}
-	return m.status.SetMessage(withWarning("claude "+ref+": session started", msg.wt))
+	status := m.status.SetMessage(withWarning("claude "+ref+": session started", msg.wt))
+	if msg.toast != "" {
+		return tea.Batch(status, m.toast.show(msg.toast))
+	}
+	return status
 }
 
 // withWarning adds the worktree warnings to the status message: a dirty
