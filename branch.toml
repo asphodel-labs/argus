@@ -5,4 +5,12 @@ created = "2026-12-23T22:28:23Z"
 base = "f2afe2c4c09203a27691ad6fb14fa93b7bd365f5"
 status = "open"
 head = "f2afe2c4c09203a27691ad6fb14fa93b7bd365f5"
+ready_head = "7de333f4a0f9df927ecbff27e1f4fe34fa68ff2b"
 external_id = "filediff#02"
+
+[[revisions]]
+n = 1
+head = "7de333f4a0f9df927ecbff27e1f4fe34fa68ff2b"
+base = "f2afe2c4c09203a27691ad6fb14fa93b7bd365f5"
+time = "2026-12-23T22:30:39Z"
+desc = "e08bbfcc6e4a08b2"
