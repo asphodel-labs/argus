@@ -1,0 +1,8 @@
+format = 1
+name = "cm/difffold-01"
+author = "CM"
+created = "2026-12-23T07:23:59Z"
+base = "b1fc5c175d486d902b3a926110b1e9b836b5079c"
+status = "open"
+head = "b1fc5c175d486d902b3a926110b1e9b836b5079c"
+external_id = "difffold#01"
