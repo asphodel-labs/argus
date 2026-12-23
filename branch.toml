@@ -1,0 +1,8 @@
+format = 1
+name = "cm/pragent-02"
+author = "CM"
+created = "2026-12-23T21:40:06Z"
+base = "c26f1b107371ae82c79de65b02acd824b3b96305"
+status = "open"
+head = "c26f1b107371ae82c79de65b02acd824b3b96305"
+external_id = "pragent#02"
