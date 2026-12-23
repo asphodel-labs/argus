@@ -5,4 +5,12 @@ created = "2026-12-23T21:40:06Z"
 base = "c26f1b107371ae82c79de65b02acd824b3b96305"
 status = "open"
 head = "c26f1b107371ae82c79de65b02acd824b3b96305"
+ready_head = "505bd29962cec99963322d818fa1a74e01a8a4c1"
 external_id = "pragent#02"
+
+[[revisions]]
+n = 1
+head = "505bd29962cec99963322d818fa1a74e01a8a4c1"
+base = "c26f1b107371ae82c79de65b02acd824b3b96305"
+time = "2026-12-23T21:41:00Z"
+desc = "0bf4ee86d49d13fb"
