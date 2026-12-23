@@ -274,6 +274,7 @@ The tab stays when you open another PR. Entering detail preserves scroll. Switch
 | `<PageUp>` | `page_up` | Scroll a page up. |
 | `}` | `next_section` | Move the list cursor to the next section. |
 | `{` | `prev_section` | Move the list cursor to the previous section. |
+| `w` | `toggle_diff_wrap` | Toggle full diff wrapping in focused Overview. |
 | `za` | `toggle_fold` | Fold or open the current file, thread, comment, or review. |
 | `<Enter>` | `select` | Fold or open the current file, thread, comment, or review. |
 | `<leader>l` | `load` | Load the detail of the shown PR if it is not loaded. |
@@ -312,7 +313,9 @@ In Discussions, each thread, PR comment and review is one item. In Overview, eac
 
 When the full diff fits, Overview starts with every file expanded. Press `J` to select the first file. The `›` marker follows the selection as you scroll. Press `za` or `Enter`, or click either the `---` or `+++` header, to switch between expanded (`▾`) and folded (`▸`). Both headers stay in the diff. Argus remembers fold choices for each file across resizes.
 
-The fully expanded diff, including wrapped headers, can fill up to 20 screens of detail content, excluding the tab bar. If it exceeds that limit, Argus retries with each long line shortened to three rows. Larger or incomplete diffs show collapsed file stats with an explanation. Select a file with `j`/`k` or `J`/`K` and press `Enter` or `za`, or click its header, to open the full patch regardless of size. If the patch is missing or incomplete, Argus fetches the file from GitHub at the merge base and PR head and computes the diff locally. No clone is needed. Binary files show a notice. If loading fails, fold and reopen the file to retry. Resizing recalculates the limit using cached data and keeps your fold choices.
+Each session starts with diff wrapping off. Overview shows one row per diff line and ends overflowing rows with `…`. Press `w` to wrap every line in full, including file headers, or press it again to truncate. The setting applies across PRs and to files opened from stats.
+
+The fully expanded diff can fill up to 20 screens of detail content, excluding the tab bar. Argus counts each logical line once, including both file headers, regardless of wrapping or folds. Larger or incomplete diffs show collapsed file stats with an explanation. Select a file with `j`/`k` or `J`/`K` and press `Enter` or `za`, or click its header, to open the full patch regardless of size. If the patch is missing or incomplete, Argus fetches the file from GitHub at the merge base and PR head and computes the diff locally. No clone is needed. Binary files show a notice. If loading fails, fold and reopen the file to retry. Resizing recalculates the limit using cached data and keeps your fold choices.
 
 The detail pane folds each thread, PR comment, and review to one line:
 

@@ -199,6 +199,10 @@ func TestOverviewChangesWrappedHeader(t *testing.T) {
 	d := &m.detail
 	d.setSize(10, 6)
 	press(m, "J")
+	if len(d.items) != 3 || d.items[0].headerRows != 2 {
+		t.Fatal(d.items)
+	}
+	press(m, "w")
 	if len(d.items) != 3 || d.items[0].headerRows != 4 {
 		t.Fatal(d.items)
 	}
