@@ -23,15 +23,27 @@ func (s fileServer) RoundTrip(r *http.Request) (*http.Response, error) {
 	return s.Client().Transport.RoundTrip(r)
 }
 
+func writeFileResponse(t *testing.T, w http.ResponseWriter, body string) {
+	t.Helper()
+	if _, err := io.WriteString(w, body); err != nil {
+		t.Errorf("write mock GitHub response: %v", err)
+	}
+}
+
 func TestPRFileDiff(t *testing.T) {
 	t.Run("detail revisions", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			body, _ := io.ReadAll(r.Body)
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Error(err)
+				http.Error(w, "bad query", http.StatusBadRequest)
+				return
+			}
 			if !strings.Contains(string(body), "baseRefOid") || !strings.Contains(string(body), "headRefOid") {
 				t.Error("missing revision fields")
 			}
 			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprint(w, `{"data":{"repository":{"pullRequest":{"baseRefOid":"base","headRefOid":"tip"}}}}`)
+			writeFileResponse(t, w, `{"data":{"repository":{"pullRequest":{"baseRefOid":"base","headRefOid":"tip"}}}}`)
 		}))
 		defer srv.Close()
 		c, err := New(api.ClientOptions{Host: "github.com", AuthToken: "test", Transport: fileServer{srv}})
@@ -73,15 +85,15 @@ func TestPRFileDiff(t *testing.T) {
 					}
 					w.Header().Set("Content-Type", "application/json")
 					if tc.fail == "empty" {
-						fmt.Fprint(w, "{}")
+						writeFileResponse(t, w, "{}")
 						return
 					}
-					fmt.Fprint(w, `{"merge_base_commit":{"sha":"fork"}}`)
+					writeFileResponse(t, w, `{"merge_base_commit":{"sha":"fork"}}`)
 					return
 				}
 				if tc.name == "symlink" && strings.Contains(r.URL.Path, "/contents/") {
 					// The Contents endpoint follows both links to identical target bytes.
-					fmt.Fprintln(w, "same target contents")
+					writeFileResponse(t, w, "same target contents\n")
 					return
 				}
 				if r.URL.Path == "/graphql" {
@@ -104,10 +116,10 @@ func TestPRFileDiff(t *testing.T) {
 					}
 					w.Header().Set("Content-Type", "application/json")
 					if tc.fail == "missing" {
-						fmt.Fprint(w, `{"data":{"repository":{"object":null}}}`)
+						writeFileResponse(t, w, `{"data":{"repository":{"object":null}}}`)
 						return
 					}
-					fmt.Fprintf(w, `{"data":{"repository":{"object":{"oid":"blob-%s"}}}}`, ref)
+					writeFileResponse(t, w, fmt.Sprintf(`{"data":{"repository":{"object":{"oid":"blob-%s"}}}}`, ref))
 					return
 				}
 				ref, ok := strings.CutPrefix(r.URL.Path, "/repos/acme/api/git/blobs/blob-")
@@ -116,7 +128,7 @@ func TestPRFileDiff(t *testing.T) {
 				}
 				seen <- ref
 				if tc.name == "symlink" {
-					fmt.Fprint(w, map[string]string{"fork": "first.txt", "tip": "second.txt"}[ref])
+					writeFileResponse(t, w, map[string]string{"fork": "first.txt", "tip": "second.txt"}[ref])
 					return
 				}
 				if ref == tc.fail {
@@ -124,11 +136,11 @@ func TestPRFileDiff(t *testing.T) {
 					return
 				}
 				if ref == "fork" {
-					fmt.Fprintln(w, "before")
+					writeFileResponse(t, w, "before\n")
 				} else if tc.binary {
-					fmt.Fprint(w, "bin\x00")
+					writeFileResponse(t, w, "bin\x00")
 				} else {
-					fmt.Fprintln(w, "after")
+					writeFileResponse(t, w, "after\n")
 				}
 			}))
 			defer srv.Close()
@@ -156,9 +168,10 @@ func TestPRFileDiff(t *testing.T) {
 				calls = append(calls, call)
 			}
 			want := "compare fork tip"
-			if tc.status == "added" {
+			switch tc.status {
+			case "added":
 				want = "tip"
-			} else if tc.status == "removed" {
+			case "removed":
 				want = "compare fork"
 			}
 			if strings.Join(calls, " ") != want {
