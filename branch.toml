@@ -3,9 +3,11 @@ name = "cm/resolved-01"
 author = "CM"
 created = "2026-12-23T21:31:04Z"
 base = "9320a80cb0375f4677ec4fd25b2cd1446a818df2"
-status = "open"
-head = "9320a80cb0375f4677ec4fd25b2cd1446a818df2"
+status = "merged"
+head = "0ca39ae67079a80fc191035e733e8f5264d50b9e"
 ready_head = "8405d5d61d3edff0f7f2a0367596227e912372e6"
+merged_as = "0925ace4bbf8e8aa30e4d41f9efd0f0f59bf2408"
+merged_by = "CM <cm@localhost>"
 external_id = "resolved#01"
 
 [[revisions]]
