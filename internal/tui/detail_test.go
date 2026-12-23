@@ -2175,14 +2175,15 @@ func TestOverviewChangesOnDemand(t *testing.T) {
 	pr.HeadSHA = "two"
 	base.prs["A"] = pr
 	run(m, m.openPR(pr))
-	check("▸ same", 6)
-	press(m, "J")
+	check("▾ same", 6)
+	check("Fold and reopen to load.", 6)
+	press(m, "J", "enter")
 	_, pending = m.Update(key("enter"))
 	check("Loading diff", 6)
 	pr.HeadSHA = "three"
 	base.prs["A"] = pr
 	run(m, m.openPR(pr))
-	press(m, "enter")
+	press(m, "enter", "enter")
 	check("+A/three/same", 7)
 	run(m, pending)
 	check("+A/three/same", 8)
@@ -2191,7 +2192,8 @@ func TestOverviewChangesOnDemand(t *testing.T) {
 	base.prs["A"] = pr
 	run(m, m.openPR(pr))
 	d.setSize(60, 4)
-	check("▸ same", 8)
+	check("▾ same", 8)
+	press(m, "enter")
 	_, pending = m.Update(key("enter"))
 	check("Loading diff", 8)
 	press(m, "J")
