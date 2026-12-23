@@ -343,3 +343,74 @@ func TestCommandLineCompletesMergeForce(t *testing.T) {
 		t.Fatalf("last line %q", line)
 	}
 }
+
+func TestCommandLineHistory(t *testing.T) {
+	checkKey := func(t *testing.T, e *actionEnv, key, want string) {
+		t.Helper()
+		e.press(key)
+		if got := string(e.m.topDialog().(*commandLine).text); got != want {
+			t.Fatalf("after %s got %q, want %q", key, got, want)
+		}
+	}
+	t.Run("ignored submissions", func(t *testing.T) {
+		e := newActionModel(t, openPR())
+		e.runLine("")
+		e.runLine("   ")
+		e.press(":")
+		e.typeText("cancel")
+		e.press("esc")
+		e.press(":")
+		e.typeText("stale")
+		_, pending := e.m.Update(key("enter"))
+		e.press("esc")
+		e.press(":")
+		drive(e.m, pending)
+		if len(e.m.commandHistory) != 0 {
+			t.Fatal(e.m.commandHistory)
+		}
+	})
+	t.Run("browse and restore draft", func(t *testing.T) {
+		e := newActionModel(t, openPR())
+		e.runLine("  review claude invalid  ")
+		e.runLine("review claude invalid")
+		e.runLine("unknown")
+		e.runLine("review claude invalid")
+		if !slices.Equal(e.m.commandHistory, []string{"review claude invalid", "unknown", "review claude invalid"}) {
+			t.Fatal(e.m.commandHistory)
+		}
+		e.press(":")
+		const draft = "  café  "
+		e.typeText(draft)
+		checkKey(t, e, "down", draft)
+		for _, want := range []string{"review claude invalid", "unknown", "review claude invalid", "review claude invalid"} {
+			checkKey(t, e, "up", want)
+		}
+		for _, want := range []string{"unknown", "review claude invalid", draft, draft} {
+			checkKey(t, e, "down", want)
+		}
+		fresh := newActionModel(t, openPR())
+		fresh.press(":")
+		fresh.typeText("x")
+		checkKey(t, fresh, "up", "x")
+		checkKey(t, fresh, "down", "x")
+	})
+	t.Run("edit before dispatch", func(t *testing.T) {
+		e := newActionModel(t, openPR())
+		e.runLine("clx")
+		e.press(":")
+		checkKey(t, e, "up", "clx")
+		checkKey(t, e, "backspace", "cl")
+		e.typeText("o")
+		checkKey(t, e, "tab", "close")
+		if calls := e.gh.Calls(); len(calls) != 0 {
+			t.Fatal(calls)
+		}
+		e.press("enter")
+		if calls := e.gh.Calls(); !slices.Equal(calls, []string{"ClosePR PR_1"}) {
+			t.Fatal(calls)
+		}
+		e.press(":")
+		checkKey(t, e, "up", "close")
+		checkKey(t, e, "up", "clx")
+	})
+}
