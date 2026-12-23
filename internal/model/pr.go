@@ -89,12 +89,15 @@ func (r Repo) FullName() string {
 // The detail query also fills Body, Checks, Reviews, Comments, and the
 // merge fields.
 type PR struct {
-	ChangeTotals *ChangeTotals
-	ID           string
-	Repo         Repo
-	Number       int
-	Title        string
-	URL          string
+	FollowUp        bool
+	FollowUpOnly    bool // No independent request or assignment in the last search.
+	FollowUpChecked bool // Summary includes viewer review history.
+	ChangeTotals    *ChangeTotals
+	ID              string
+	Repo            Repo
+	Number          int
+	Title           string
+	URL             string
 	// State is the GitHub PullRequestState: OPEN, CLOSED, or MERGED.
 	State          string
 	Author         Actor

@@ -1022,3 +1022,19 @@ func TestListFindNextAndPrev(t *testing.T) {
 		t.Fatalf("no match: message %q, cursor %d", msg, m.list.cursor)
 	}
 }
+
+func TestFollowUpRow(t *testing.T) {
+	m := newListModel(t)
+	row := prRow(t, m, "R2")
+	render := func() string { return ansi.Strip(m.list.renderPR(row, 100, m.styles)) }
+	normal := render()
+	row.pr.FollowUp = true
+	due := render()
+	if !strings.Contains(due, "Follow-up needed") || !strings.Contains(due, row.status.Icon()) || lipgloss.Width(due) != 100 {
+		t.Fatal(due)
+	}
+	row.pr.FollowUp = false
+	if render() != normal || strings.Contains(normal, "Follow-up needed") {
+		t.Fatal(normal)
+	}
+}

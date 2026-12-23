@@ -22,6 +22,7 @@ const PageSize = 50
 // Search queries for the "needs my review" scope.
 const (
 	QueryReviewRequested = "is:pr is:open review-requested:@me"
+	QueryReviewed        = "is:pr is:open reviewed-by:@me -author:@me"
 	QueryAssigned        = "is:pr is:open assignee:@me"
 )
 
@@ -50,7 +51,7 @@ var prSummaryFields = `id
         labels(first: 20) { nodes { name } }
         stack { id number size }
         stackEntry { position }
-        commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+        commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state } } } }
         comments(last: 1) { totalCount nodes { author { __typename login } createdAt } }
         reviews(last: 1) { totalCount nodes { author { __typename login } createdAt submittedAt } }
         reviewThreads(last: ` + strconv.Itoa(threadsPerPR) + `) {
@@ -64,24 +65,31 @@ var prSummaryFields = `id
           }
         }`
 
-var searchQuery = `query Search($q: String!, $first: Int!, $after: String) {
+var searchQuery = makeSearchQuery("", "")
+var reviewedQuery = makeSearchQuery("viewer { login }", followUpFields)
+
+func makeSearchQuery(viewer, extra string) string {
+	return `query Search($q: String!, $first: Int!, $after: String) {
   rateLimit { cost remaining resetAt }
+  ` + viewer + `
   search(query: $q, type: ISSUE, first: $first, after: $after) {
     issueCount
     pageInfo { endCursor hasNextPage }
     nodes {
       ... on PullRequest {
-        ` + prSummaryFields + `
+        ` + prSummaryFields + extra + `
       }
     }
   }
 }`
+}
 
 var prSummaryQuery = `query PRSummary($owner: String!, $repo: String!, $number: Int!) {
   rateLimit { cost remaining resetAt }
+  viewer { login }
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $number) {
-        ` + prSummaryFields + `
+        ` + prSummaryFields + followUpFields + `
     }
   }
 }`
@@ -169,6 +177,7 @@ func (s *stackJSON) stack(position int) model.Stack {
 }
 
 type prSummaryJSON struct {
+	followUpHistory
 	ID             string     `json:"id"`
 	Number         int        `json:"number"`
 	Title          string     `json:"title"`
@@ -202,6 +211,7 @@ type prSummaryJSON struct {
 	Commits struct {
 		Nodes []struct {
 			Commit struct {
+				CommittedDate     time.Time
 				StatusCheckRollup *struct {
 					State string `json:"state"`
 				} `json:"statusCheckRollup"`
@@ -298,6 +308,7 @@ func (p prSummaryJSON) pr() model.PR {
 }
 
 type searchResponse struct {
+	Viewer    actorJSON
 	RateLimit rateLimitJSON `json:"rateLimit"`
 	Search    struct {
 		IssueCount int `json:"issueCount"`
@@ -316,8 +327,12 @@ func (c *Client) Search(ctx context.Context, q string, first int, after string) 
 	if after != "" {
 		vars["after"] = after
 	}
+	query := searchQuery
+	if q == QueryReviewed {
+		query = reviewedQuery
+	}
 	var resp searchResponse
-	if err := c.query(ctx, "search "+strconv.Quote(q), searchQuery, vars, &resp); err != nil {
+	if err := c.query(ctx, "search "+strconv.Quote(q), query, vars, &resp); err != nil {
 		return SearchResult{}, err
 	}
 	res := SearchResult{
@@ -334,12 +349,17 @@ func (c *Client) Search(ctx context.Context, q string, first int, after string) 
 		if n.ID == "" {
 			continue
 		}
-		res.PRs = append(res.PRs, n.pr())
+		pr, err := c.withFollowUp(ctx, n, resp.Viewer.Login, &res.RateLimit)
+		if err != nil {
+			return SearchResult{}, err
+		}
+		res.PRs = append(res.PRs, pr)
 	}
 	return res, nil
 }
 
 type prSummaryResponse struct {
+	Viewer     actorJSON
 	RateLimit  rateLimitJSON `json:"rateLimit"`
 	Repository *struct {
 		PullRequest *prSummaryJSON `json:"pullRequest"`
@@ -363,7 +383,8 @@ func (c *Client) PRSummary(ctx context.Context, repo model.Repo, number int) (mo
 	if resp.Repository == nil || resp.Repository.PullRequest == nil {
 		return model.PR{}, rl, fmt.Errorf("%s: %w", name, ErrNotFound)
 	}
-	return resp.Repository.PullRequest.pr(), rl, nil
+	pr, err := c.withFollowUp(ctx, *resp.Repository.PullRequest, resp.Viewer.Login, &rl)
+	return pr, rl, err
 }
 
 // SearchPRs returns the PRs of the first page of the search query q, with
@@ -413,7 +434,7 @@ func (c *Client) SearchAll(ctx context.Context, q string) (SearchResult, error) 
 }
 
 // NeedsMyReview returns the PRs that request my review or that are assigned
-// to me. A PR in both searches appears once, at its first position.
+// to me, plus reviewed PRs awaiting follow-up. Keep the first position.
 // IssueCount is the number of PRs after the merge.
 func (c *Client) NeedsMyReview(ctx context.Context) (SearchResult, error) {
 	requested, err := c.SearchAll(ctx, QueryReviewRequested)
@@ -424,13 +445,30 @@ func (c *Client) NeedsMyReview(ctx context.Context) (SearchResult, error) {
 	if err != nil {
 		return SearchResult{}, err
 	}
-	res := SearchResult{RateLimit: assigned.RateLimit}
-	seen := make(map[string]bool, len(requested.PRs)+len(assigned.PRs))
+	reviewed, err := c.SearchAll(ctx, QueryReviewed)
+	if err != nil {
+		return SearchResult{}, err
+	}
+	res := SearchResult{RateLimit: reviewed.RateLimit}
+	seen := make(map[string]int)
 	for _, pr := range slices.Concat(requested.PRs, assigned.PRs) {
-		if seen[pr.ID] {
+		if _, ok := seen[pr.ID]; ok || pr.State == "CLOSED" || pr.State == "MERGED" {
 			continue
 		}
-		seen[pr.ID] = true
+		seen[pr.ID] = len(res.PRs)
+		res.PRs = append(res.PRs, pr)
+	}
+	for _, pr := range reviewed.PRs {
+		if !pr.FollowUp {
+			continue
+		}
+		if i, ok := seen[pr.ID]; ok {
+			res.PRs[i].FollowUp = true
+			res.PRs[i].FollowUpChecked = true
+			continue
+		}
+		pr.FollowUpOnly = true
+		seen[pr.ID] = len(res.PRs)
 		res.PRs = append(res.PRs, pr)
 	}
 	res.IssueCount = len(res.PRs)
