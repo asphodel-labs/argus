@@ -1,0 +1,8 @@
+Review confirmations can expire behind the finder
+
+Follow-up of reviewtoast#01 after its review in main (commit e57d614a46c911b92808b1611efd13d96e843204).
+
+Criteria:
+1. Fixed: [medium] internal/tui/app.go:618 — Press p or configured Shift+P, then open the PR finder with / before the launch completes. While the finder is open, View renders the dialog instead of calling panes, which is the only place that draws the confirmation. The four-second timer still runs. If the finder stays open for four seconds after success, the confirmation is never visible. Render the confirmation during this navigation path while preserving dialog focus and input.
+2. Fixed: [low] internal/tui/reviewtoast.go:40 — The renderer truncates the complete confirmation from the right. In a 40-column terminal, a valid custom command named start-interactive-review on PR #123 displays “✓ start-interactive-review done · #…”. This loses the original PR number precisely when navigation makes it useful. Reserve space for the PR number and shorten the command name when necessary.
+3. Fixed: criterion 1 not met: On the first render after a successful p launch, show “✓ Review started · #123”. For a successful custom command invoked through Shift+P, show “✓ <command name> done · #123”. Capture the invocation source and PR number before asynchronous work begins so navigation cannot change the confirmation. Show nothing while pending.
