@@ -1,0 +1,10 @@
+Modifier presses cancel pending shortcuts
+
+Follow-up of layoutkeys#01 after its review in main (commit dd1c17b7d6c45115195a5a4898826221b8524ec2).
+
+Criteria:
+1. Fixed: [medium] internal/tui/app.go:413 — ReportAllKeysAsEscapeCodes makes supporting terminals report standalone modifier presses, as documented in the [Kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/#report-all-keys-as-escape-codes). Bubble Tea forwards these events. Pressing Space, then Shift, then U for the default update-branch shortcut feeds leftshift or rightshift into the pending leader sequence and resets it before U arrives. Other shifted leader shortcuts and configured sequences have the same problem. Ignore standalone modifier presses before feeding the normal-mode engine and test the complete event stream.
+2. Fixed: [medium] internal/tui/layout.go:35 — With no BaseCode, an English period is always mapped to slash. For example, a valid user binding of "." = "down" previously moved down, but now FeedLayout prioritizes the default slash binding and opens the finder. A configured sequence beginning with period is similarly unreachable. Preserve explicit literal bindings when character-only punctuation is ambiguous, while retaining the Russian search fallback for the default keymap.
+3. Fixed: [medium] internal/tui/app.go:404 — The literal Ctrl+C protection is bypassed by the inline composer. With Code 'с' (Cyrillic), BaseCode 'c', ModCtrl and empty Text, Bubble Tea's String returns ctrl+c. textDialog.Update returns unhandled, then handleComposeKey calls requestQuit using that physical interpretation. An empty reply quits immediately, and an unsent reply opens a confirmation that also accepts the same translated event. Apply the literal-key check to these quit paths while continuing to pass original events to text editing. The existing negative test exercises only normal mode.
+4. Fixed: criterion 7 not met
+5. Fixed: criterion 10 not met
