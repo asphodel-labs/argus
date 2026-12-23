@@ -262,10 +262,10 @@ The tab stays when you open another PR. Entering detail preserves scroll. Switch
 
 | Key | Action | Description |
 |---|---|---|
-| `j`, `<Down>` | `down` | Scroll down one rendered line. |
-| `k`, `<Up>` | `up` | Scroll up one rendered line. |
-| `J` | `next_item` | Select the next file in Overview or the next item in Discussions. |
-| `K` | `prev_item` | Select the previous file in Overview or the previous item in Discussions. |
+| `j`, `<Down>` | `down` | Scroll down one rendered line until the current item’s end is visible, then select the next item at its start. |
+| `k`, `<Up>` | `up` | Scroll up one rendered line until the current item’s start is visible, then select the previous item at its end. |
+| `J` | `next_item` | Jump directly to the next file or discussion header. |
+| `K` | `prev_item` | Jump directly to the previous file or discussion header. |
 | `gg`, `<Home>` | `top` | Scroll to the top. |
 | `G`, `<End>` | `bottom` | Scroll to the bottom. |
 | `<C-d>` | `half_page_down` | Scroll a half page down. |
@@ -308,6 +308,8 @@ With no PR in the detail pane, the actions show "move the cursor to a PR".
 
 The plain keys `U`, `R`, `@`, `f`, `F`, and `C` have no binding.
 
+In Discussions, each thread, PR comment and review is one item. In Overview, each diff file is one item, including both header rows when folded. When several items fit, `j` and `k` move the `›` marker one item at a time without scrolling. Navigation keeps folds unchanged and stops at either end. Outside the items, including in CI, these keys scroll one line at a time.
+
 In focused Overview, Changes starts with every file expanded. Press `J` to select the first file. The `›` marker follows the selection as you scroll. Press `za` or `Enter`, or click either the `---` or `+++` header, to switch between expanded (`▾`) and folded (`▸`). Both headers stay in the diff. Argus remembers folds by PR and file path for the session.
 
 The fully expanded diff, including wrapped headers, can fill up to 20 screens of detail content, excluding the tab bar. If it exceeds that limit, Argus retries with each long line shortened to three rows. Larger or incomplete diffs show file stats with an explanation. Resizing recalculates the limit using cached data. File folding is unavailable in stats and CI.
@@ -325,7 +327,7 @@ The detail pane folds each thread, PR comment, and review to one line:
 - Unresolved threads come first, then resolved threads.
 - An open thread shows the last 4 lines of its diff hunk, then its comments.
 - `Threads (100 of 134)` means that argus loaded only the first 100 threads.
-- `›` marks the current item. `J` and `K` select items without wrapping. When a scroll moves the current item off the screen, the item at the top of the screen becomes current.
+- `›` marks the current item. `J` and `K` select items without wrapping. After a page scroll, if the current header leaves the screen, selection follows the top of the viewport.
 
 `c`, `r`, and a quote reply show the Discussions tab. With no current item, item actions show the configured keys for opening Discussions or selecting an item. If only one item key is bound, the hint uses it. If a required step has no binding, the hint omits the key sequence. Empty Discussions show “No discussion items”.
 A reply opens a text box under the last comment of the thread, so the thread stays on the screen. A PR comment (`c`) and a quote reply of a PR comment or a review open the box at the end of the Conversation list. The pane scrolls so the box stays on the screen. If the detail of the PR is not loaded, the box opens as a dialog.

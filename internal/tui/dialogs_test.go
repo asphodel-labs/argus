@@ -1073,15 +1073,48 @@ func TestThreadRefOutdated(t *testing.T) {
 }
 
 func TestScrolledThreadActions(t *testing.T) {
-	env := newActionModel(t, longThreadPR())
-	m := env.m
-	m.Update(tea.WindowSizeMsg{Width: 160, Height: 12})
-	env.press("l", "J")
-	openAll(m)
-	d := &m.detail
-	for i := d.offset; i < d.items[1].line; i++ {
-		env.press("down")
+	setup := func(where string) *actionEnv {
+		env := newActionModel(t, longThreadPR())
+		env.m.Update(tea.WindowSizeMsg{Width: 160, Height: 12})
+		env.press("l", "J")
+		openAll(env.m)
+		env.press("down", "j")
+		d := &env.m.detail
+		if where != "inside" {
+			for i := 0; i < len(d.lines) && d.cur == 0; i++ {
+				env.press("down")
+			}
+			if d.cur != 1 {
+				t.Fatal("did not reach thread B")
+			}
+		}
+		if where == "back" {
+			env.press("up")
+		}
+		return env
 	}
+	for _, tc := range []struct{ where, id, body string }{
+		{"inside", "A", "line 9"}, {"next", "B", "short"}, {"back", "A", "line 9"},
+	} {
+		for _, quote := range []bool{false, true} {
+			env := setup(tc.where)
+			prefix := ""
+			if quote {
+				env.press("space")
+				prefix = "@bob\n\n> " + tc.body + "\n\n"
+			}
+			env.press("r")
+			if c := env.m.detail.compose; c == nil || c.key != tc.id {
+				t.Fatalf("%s: %s", tc.where, env.dialogText())
+			}
+			env.typeText("ok")
+			env.send(ctrlS)
+			wantCalls(t, env.gh.Calls(), "ReplyToThread "+tc.id+" "+prefix+"ok")
+		}
+	}
+	env := setup("next")
+	m := env.m
+	d := &m.detail
 	if !strings.HasPrefix(headerLine(t, m, "b.go"), "›▾") {
 		t.Fatal(detailText(m))
 	}

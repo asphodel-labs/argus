@@ -1235,8 +1235,8 @@ func TestDetailCursorFollowsScroll(t *testing.T) {
 	if d.cur != 0 {
 		t.Fatalf("ctrl+d inside thread A: cur %d, want 0", d.cur)
 	}
-	// Scroll until the header of B is at or above the top line.
-	for i := 0; d.offset < b && i < 100; i++ {
+	// Stop as soon as the header of B enters the viewport.
+	for i := 0; d.offset+d.height <= b && i < 100; i++ {
 		press(m, "j")
 	}
 	if d.cur != 1 {
@@ -1897,5 +1897,127 @@ func TestOverviewChangesFoldedLimit(t *testing.T) {
 	d.setSize(40, 3)
 	if got := overviewLines(m); !strings.Contains(got, "▸ ---") || strings.Contains(got, "@@") || len(det.requests) != 1 {
 		t.Fatal(got, det.requests)
+	}
+}
+
+func TestDetailItemNavigation(t *testing.T) {
+	t.Run("after last thread", func(t *testing.T) {
+		pr := longThreadPR()
+		pr.Threads = pr.Threads[:1]
+		pr.Comments = nil
+		env := newActionModel(t, pr)
+		env.m.Update(tea.WindowSizeMsg{Width: 160, Height: 12})
+		env.press("l", "J", "enter")
+		d := &env.m.detail
+		end := len(d.lines) - d.height
+		for off := d.offset + 1; off <= end; off++ {
+			env.press("j")
+			if d.offset != off || d.cur != 0 {
+				t.Fatalf("offset %d want %d, item %d", d.offset, off, d.cur)
+			}
+		}
+		if !strings.Contains(detailText(env.m), "No comments.") {
+			t.Fatal(detailText(env.m))
+		}
+		env.press("down", "up")
+		if d.offset != end-1 || d.cur != 0 {
+			t.Fatal(d.offset, d.cur)
+		}
+	})
+
+	for _, tc := range []struct {
+		name   string
+		tab    detailTab
+		height int
+		folded bool
+	}{
+		{"threads", tabDiscussions, 12, false},
+		{"files", tabOverview, 12, false},
+		{"conversation fits", tabDiscussions, 100, false},
+		{"diff fits", tabOverview, 100, false},
+		{"folded discussions", tabDiscussions, 20, true},
+		{"folded files", tabOverview, 40, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pr, det := overviewFixture()
+			pr.Threads = longThreadPR().Threads
+			pr.Threads[1].Comments[0].Body = strings.Repeat("body\n", 15)
+			pr.Comments = []model.Comment{{ID: "C", Body: "comment"}}
+			pr.Reviews = []model.Review{{ID: "R", Body: "review", SubmittedAt: listNow}}
+			pr.ChangeTotals = &model.ChangeTotals{ChangedFiles: new(3)}
+			patch := "@@ -0,0 +1,15 @@\n" + strings.Repeat("+code\n", 15)
+			det.files[1] = []model.ChangedFile{{Filename: "first", Patch: patch}, {Filename: "second", Patch: patch}, {Filename: "third", Patch: "@@ -0,0 +1 @@\n+short"}}
+			det.prs[pr.ID] = pr
+			m := newDetailModel(t, det, fixedNow, detailSnapshot(pr))
+			m.Update(tea.WindowSizeMsg{Width: 160, Height: tc.height})
+			run(m, m.openPR(pr))
+			m.focus = FocusDetail
+			d := &m.detail
+			d.setTab(tc.tab)
+			if tc.folded && tc.tab == tabOverview {
+				for _, it := range d.items {
+					d.fileFolds[fileKey{pr.ID, it.key}] = true
+				}
+				d.dirty = true
+				d.layout()
+			} else if !tc.folded {
+				openAll(m)
+			}
+			if len(d.items) < 3 || tc.tab == tabDiscussions && (len(d.items) != 4 || d.items[3].kind != itemReview) {
+				t.Fatal(detailText(m))
+			}
+			check := func(index, offset int) {
+				t.Helper()
+				if *d.itemCursor() != index || d.offset != offset {
+					t.Fatalf("item %d offset %d, want %d at %d", *d.itemCursor(), d.offset, index, offset)
+				}
+				it := d.items[index]
+				if it.end <= offset || it.line >= offset+d.height || !strings.HasPrefix(ansi.Strip(d.lines[it.line]), "›") {
+					t.Fatalf("selection %+v outside view or unmarked: %s", it, detailText(m))
+				}
+			}
+			if tc.height != 12 {
+				if len(d.lines) > d.height {
+					t.Fatal("fixture exceeds viewport")
+				}
+				for i, it := range d.items {
+					press(m, "j")
+					check(i, 0)
+					if tc.folded && it.end-it.line != it.headerRows {
+						t.Fatal(it)
+					}
+				}
+				press(m, "down")
+				check(len(d.items)-1, 0)
+				for i := len(d.items) - 2; i >= 0; i-- {
+					press(m, "up")
+					check(i, 0)
+				}
+				press(m, "k")
+				check(0, 0)
+				return
+			}
+			first, second := d.items[0], d.items[1]
+			press(m, "J")
+			check(0, first.line)
+			for off := first.line + 1; off <= second.line-d.height; off++ {
+				press(m, "down")
+				check(0, off)
+			}
+			press(m, "j")
+			check(1, second.line+second.headerRows-d.height)
+			press(m, "up")
+			check(0, second.line-d.height)
+			for off := second.line - d.height - 1; off >= first.line; off-- {
+				press(m, "k")
+				check(0, off)
+			}
+			press(m, "up")
+			check(0, first.line-1)
+			press(m, "j", "j", "J")
+			check(1, second.line)
+			press(m, "down", "K")
+			check(0, first.line)
+		})
 	}
 }

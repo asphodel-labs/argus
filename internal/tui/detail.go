@@ -56,6 +56,7 @@ type detailItem struct {
 	kind       itemKind
 	// line is the index of the header line in the content lines.
 	line int
+	end  int // exclusive, after the rendered header and unfolded body
 }
 
 // itemKind is the kind of a detail item.
@@ -415,9 +416,11 @@ func (m *Model) handleDetailAction(a keymap.Action) tea.Cmd {
 	case keymap.ActNextSection, keymap.ActPrevSection:
 		return m.handleListAction(a)
 	case keymap.ActDown:
-		d.offset++
+		d.stepItem(1)
+		return nil
 	case keymap.ActUp:
-		d.offset--
+		d.stepItem(-1)
+		return nil
 	case keymap.ActNextItem:
 		d.jumpItem(1)
 	case keymap.ActPrevItem:
@@ -487,14 +490,50 @@ func (d *detailPane) followScroll() {
 		return
 	}
 	// The marker of the current item is drawn in layout.
-	*cursor = cur
-	d.dirty = true
-	d.layout()
+	d.selectItem(cur)
 }
 
 // clamp keeps the offset inside the content.
 func (d *detailPane) clamp() {
 	d.offset = max(min(d.offset, len(d.lines)-d.height), 0)
+}
+
+// stepItem reads the visible item one line at a time. At its edge,
+// reveal only as much of the adjacent item as needed to enter it.
+func (d *detailPane) stepItem(dir int) {
+	cur := *d.itemCursor()
+	bottom := d.offset + d.height
+	if cur < 0 && len(d.items) > 0 && d.items[0].line < bottom {
+		d.followScroll()
+		return
+	}
+	// Outside the items, read surrounding text until an item comes into view.
+	if cur < 0 || cur >= len(d.items) || d.items[cur].line >= bottom || d.items[cur].end <= d.offset {
+		d.offset += dir
+		d.clamp()
+		d.followScroll()
+		return
+	}
+	it := d.items[cur]
+	switch {
+	case dir > 0 && it.end <= bottom && cur+1 < len(d.items):
+		next := d.items[cur+1]
+		d.offset = max(d.offset, next.line+min(next.headerRows, d.height)-d.height)
+		d.selectItem(cur + 1)
+	case dir < 0 && it.line >= d.offset && cur > 0:
+		prev := d.items[cur-1]
+		d.offset = min(d.offset, max(prev.line, prev.end-d.height))
+		d.selectItem(cur - 1)
+	default:
+		d.offset += dir
+		d.clamp()
+	}
+}
+
+func (d *detailPane) selectItem(i int) {
+	*d.itemCursor() = i
+	d.dirty = true
+	d.layout()
 }
 
 // jumpItem makes the next (dir 1) or previous (dir -1) item current and
@@ -508,9 +547,7 @@ func (d *detailPane) jumpItem(dir int) {
 	if next == *cursor || next >= len(d.items) {
 		return
 	}
-	*cursor = next
-	d.dirty = true
-	d.layout()
+	d.selectItem(next)
 	d.offset = d.items[*cursor].line
 }
 
@@ -877,6 +914,7 @@ func (b *detailBuilder) item(key string, kind itemKind, head string, body func()
 	if !folded {
 		body()
 	}
+	b.items[len(b.items)-1].end = len(b.lines)
 }
 
 // comment adds the author line, the wrapped body, and the reactions of one
@@ -1235,6 +1273,7 @@ func (b *detailBuilder) diff(t model.ChangeTotals, files []model.ChangedFile) st
 				if !b.d.fileFolds[fileKey{b.d.sel.ID, f.Filename}] {
 					b.add(renderDiff(lines[start+2:starts[i+1]], b.d.styles)...)
 				}
+				b.items[i].end = len(b.lines)
 			}
 			return ""
 		}
