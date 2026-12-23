@@ -1,0 +1,8 @@
+format = 1
+name = "cm/cmdenter-01"
+author = "CM"
+created = "2026-12-23T08:45:42Z"
+base = "dd1c17b7d6c45115195a5a4898826221b8524ec2"
+status = "open"
+head = "dd1c17b7d6c45115195a5a4898826221b8524ec2"
+external_id = "cmdenter#01"
