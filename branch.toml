@@ -5,4 +5,12 @@ created = "2026-12-23T22:40:47Z"
 base = "7a815bc4beae2634b1abe0b7efd202abcd2eaebd"
 status = "open"
 head = "7a815bc4beae2634b1abe0b7efd202abcd2eaebd"
+ready_head = "6ff3e848f44462ec413004c9fa3e3f74a17b795c"
 external_id = "cmdhistory#01"
+
+[[revisions]]
+n = 1
+head = "6ff3e848f44462ec413004c9fa3e3f74a17b795c"
+base = "6f2d9a4c16a6f799ee17f9a38eb1fc2e977946ab"
+time = "2026-12-23T22:43:04Z"
+desc = "1cdbfb02dbe12002"
