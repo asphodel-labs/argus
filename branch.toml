@@ -5,4 +5,12 @@ created = "2026-12-23T08:45:17Z"
 base = "b56f35d050582fd2742e37cbbe2c1b87faff57b0"
 status = "open"
 head = "b56f35d050582fd2742e37cbbe2c1b87faff57b0"
+ready_head = "92e9c8b66c9e457fa7b1203c22137495ae21fd11"
 external_id = "reviewtoast#01"
+
+[[revisions]]
+n = 1
+head = "92e9c8b66c9e457fa7b1203c22137495ae21fd11"
+base = "5ce41a2d016fb698f85f325fb505961057366815"
+time = "2026-12-23T08:53:56Z"
+desc = "7d7175be9c5489c3"
