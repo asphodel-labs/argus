@@ -335,8 +335,9 @@ While the box is open and the detail pane has the focus, all keys go to the box.
 
 The text box and the approve dialog:
 
-- `enter` adds a new line, `ctrl+s` sends, and `esc` cancels. The arrow keys, `home`, and `end` move the cursor.
-- `ctrl+e` opens the text in `$VISUAL`, `$EDITOR`, or `vi`. After you save and quit, the dialog shows the text read-only. Check it, then press `ctrl+s` to send it or `ctrl+e` to edit it again. A failed editor keeps the text and shows the error.
+- `enter` adds a new line, `ctrl+s` or `cmd+enter` sends, and `esc` cancels. The arrow keys, `home`, and `end` move the cursor.
+- `cmd+enter` works when your terminal forwards Command as the Super modifier with Enter. If it sends plain Enter or intercepts the shortcut, use `ctrl+s`.
+- `ctrl+e` opens the text in `$VISUAL`, `$EDITOR`, or `vi`. After you save and quit, the dialog shows the text read-only. Check it, then press `ctrl+s` or `cmd+enter` to send it or `ctrl+e` to edit it again. A failed editor keeps the text and shows the error.
 - The dialog changes a typed or pasted tab to 4 spaces. To keep the tabs, for example in a `suggestion` block, write the text with `ctrl+e`.
 
 `y` writes the URL to the clipboard with OSC 52. On macOS, `y` also runs `pbcopy`, because some terminals block OSC 52.
@@ -574,8 +575,8 @@ The PR author controls the files of the worktree. So argus runs each git command
 
 `v` then opens revdiff in an agterm overlay on the diff from the merge base to the PR head:
 
-- If you write annotations, argus opens the review dialog. Select Comment, Approve, or Request changes, and add a review body.
-- If you close revdiff with no annotations, argus asks: `No comments. Approve owner/repo#n?`. Add an optional body and press `ctrl+s` to approve. The approval is for the commit that revdiff showed. If the PR head moved after the checkout, the dialog shows a warning. `esc` sends nothing.
+- If you write annotations, argus opens the review dialog. Select Comment, Approve, or Request changes, and add a review body. Press `ctrl+s` or `cmd+enter` to submit.
+- If you close revdiff with no annotations, argus asks: `No comments. Approve owner/repo#n?`. Add an optional body and press `ctrl+s` or `cmd+enter` to approve. The approval is for the commit that revdiff showed. If the PR head moved after the checkout, the dialog shows a warning. `esc` sends nothing.
 - On your own PR, argus does not ask for approval, because GitHub refuses it. The status bar shows `no annotations`.
 - If you have a pending review on the PR, GitHub refuses the approval. The dialog shows the error. Submit or delete the pending review on GitHub first.
 - argus posts each annotation as one review thread. It supports line, line range, removed-line, and file-level annotations.
@@ -584,7 +585,7 @@ The PR author controls the files of the worktree. So argus runs each git command
 - If the submit fails, argus keeps the annotation file. The next `v` loads it into revdiff again.
 - A retry reuses your pending review on GitHub and does not add a thread two times. If you edit or delete an annotation before the retry, argus deletes the old draft comment that it added. argus deletes a draft only if its text on GitHub is still the text that argus sent.
 - If your pending review has a draft comment that argus did not add, or a draft that you changed on github.com, argus does not submit. Delete that draft or submit the pending review on GitHub first.
-- argus never posts a second review automatically. If an earlier submit reached GitHub but its reply did not come back, the next `ctrl+s` posts nothing. If that review has the same commit, event, body, and comments, argus shows a success. Otherwise argus shows the review URL and keeps your annotations. Check that review on GitHub.
+- argus never posts a second review automatically. If an earlier submit reached GitHub but its reply did not come back, the next submission posts nothing. If that review has the same commit, event, body, and comments, argus shows a success. Otherwise argus shows the review URL and keeps your annotations. Check that review on GitHub.
 - `ctrl+x` in the review dialog asks for a confirmation, then discards the local annotations and the review file. It does not change GitHub.
 - `esc` does not close the review dialog while the submit runs.
 

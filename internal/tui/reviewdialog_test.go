@@ -656,3 +656,26 @@ func TestReviewDialogDiscardError(t *testing.T) {
 		t.Fatalf("top %T, dialog:\n%s", env.m.topDialog(), env.dialogText())
 	}
 }
+
+func checkReviewSubmit(t *testing.T, key tea.KeyPressMsg) {
+	r := &fakeReviewer{result: annotated}
+	env := newReviewEnv(t, reviewPR(), r)
+	env.press("v")
+	checkSubmitHint(t, env.dialogText())
+	env.press("ctrl+x")
+	env.send(key)
+	d := env.m.topDialog().(*reviewDialog)
+	if d.confirming || d.sending || len(r.subs) != 0 {
+		t.Fatal("shortcut should cancel discard")
+	}
+	env.press("shift+tab", "tab", "tab", "a", "enter", "b", "x", "backspace")
+	_, send := env.m.Update(key)
+	if _, again := env.m.Update(key); again != nil {
+		t.Fatal("duplicate review")
+	}
+	send()
+	want := review.Submission{Event: gh.ReviewApprove, Body: "a\nb", Threads: annotated.Threads, Moved: annotated.Moved}
+	if len(r.subs) != 1 || !submissionEqual(r.subs[0], want) {
+		t.Fatalf("got %+v, want %+v", r.subs, want)
+	}
+}

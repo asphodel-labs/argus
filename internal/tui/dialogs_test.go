@@ -1132,3 +1132,78 @@ func TestScrolledThreadActions(t *testing.T) {
 	env.press("+", "1", "x")
 	wantCalls(t, env.gh.Calls(), "ReplyToThread B ok", "AddReaction B0 THUMBS_UP", "ResolveThread B")
 }
+
+func TestCmdEnter(t *testing.T) {
+	cmdEnter := tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModSuper}
+	for _, key := range []tea.KeyPressMsg{ctrlS, cmdEnter} {
+		t.Run(key.String(), func(t *testing.T) {
+			for _, tc := range []struct {
+				name       string
+				keys       []string
+				body, want string
+			}{
+				{"approval", []string{"A"}, "ok", "Approve PR_1 ok "},
+				{"empty approval", []string{"A"}, "", "Approve PR_1  "},
+				{"thread", []string{"l", "J", "r"}, "ok", "ReplyToThread T1 ok"},
+				{"quote", []string{"l", "J", "J", "J", "r"}, "ok", "AddComment PR_1 @carol\n\n> PR comment\n\nok"},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					env := newActionModel(t, actionPR())
+					env.press(tc.keys...)
+					if tc.keys[0] == "A" {
+						checkSubmitHint(t, env.dialogText())
+					} else {
+						checkSubmitHint(t, detailText(env.m))
+					}
+					env.typeText(tc.body)
+					env.send(key)
+					wantCalls(t, env.gh.Calls(), tc.want)
+				})
+			}
+			t.Run("comment", func(t *testing.T) {
+				env := newActionModel(t, actionPR())
+				env.press("c")
+				checkSubmitHint(t, env.dialogText())
+				env.send(key)
+				if env.input().err != errEmptyText {
+					t.Fatal("empty comment accepted")
+				}
+				env.press("a", "enter", "b", "x", "backspace")
+				_, send := env.m.Update(key)
+				if _, again := env.m.Update(key); again != nil {
+					t.Fatal("duplicate send")
+				}
+				send()
+				wantCalls(t, env.gh.Calls(), "AddComment PR_1 a\nb")
+			})
+			t.Run("editor", func(t *testing.T) {
+				env := newActionModel(t, actionPR())
+				env.press("c", "esc")
+				if env.m.Dialogs() != 0 {
+					t.Fatal("esc left the comment dialog open")
+				}
+				env.press("c")
+				d := env.input()
+				d.fromEditor, d.edited = true, "one\n\ttwo\n"
+				checkSubmitHint(t, env.dialogText())
+				env.send(key)
+				wantCalls(t, env.gh.Calls(), "AddComment PR_1 one\n\ttwo")
+			})
+			t.Run("clean revdiff", func(t *testing.T) {
+				env := newReviewEnv(t, reviewPR(), &fakeReviewer{})
+				env.press("v")
+				env.typeText("ok")
+				env.send(key)
+				wantCalls(t, env.gh.Calls(), "Approve PR_1 ok abc123")
+			})
+			t.Run("review", func(t *testing.T) { checkReviewSubmit(t, key) })
+		})
+	}
+}
+
+func checkSubmitHint(t *testing.T, view string) {
+	t.Helper()
+	if !strings.Contains(view, "[ctrl+s]") || !strings.Contains(view, "[cmd+enter]") {
+		t.Fatalf("missing submission shortcuts in %s", view)
+	}
+}

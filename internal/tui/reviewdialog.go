@@ -165,7 +165,7 @@ const reviewListLines = 8
 
 // reviewDialog shows the revdiff annotations and submits them as one
 // review. tab selects the event, enter adds a new line to the body, ctrl+s
-// submits, and esc cancels. The annotation file stays after a cancel. esc
+// or cmd+enter submits, and esc cancels. The annotation file stays after a cancel. esc
 // does not close the dialog while the submit runs: the submit keeps the
 // session files until it ends, and a cancel cannot stop it. ctrl+x asks,
 // and y then discards the annotation file and the review record. It is the
@@ -217,14 +217,7 @@ func (d *reviewDialog) Update(msg tea.KeyPressMsg) (Dialog, tea.Cmd, bool) {
 	if s == "esc" {
 		return d, nil, false
 	}
-	switch s {
-	case "ctrl+x":
-		d.confirming = true
-	case "tab":
-		d.event = (d.event + 1) % len(d.events)
-	case "shift+tab":
-		d.event = (d.event + len(d.events) - 1) % len(d.events)
-	case "ctrl+s":
+	if isSubmitKey(msg) {
 		d.sending, d.err = true, nil
 		return d, d.submit(d, review.Submission{
 			Event:   d.events[d.event],
@@ -232,6 +225,14 @@ func (d *reviewDialog) Update(msg tea.KeyPressMsg) (Dialog, tea.Cmd, bool) {
 			Threads: d.result.Threads,
 			Moved:   d.result.Moved,
 		}), true
+	}
+	switch s {
+	case "ctrl+x":
+		d.confirming = true
+	case "tab":
+		d.event = (d.event + 1) % len(d.events)
+	case "shift+tab":
+		d.event = (d.event + len(d.events) - 1) % len(d.events)
 	case "enter":
 		d.text = append(d.text, '\n')
 	case "backspace":
@@ -317,7 +318,7 @@ func (d *reviewDialog) View(width int) string {
 		lines = append(lines, ansi.Wrap("Discard the local annotations and the review record of "+prRef(pr)+
 			"? argus does not change GitHub. [y] discard  [any other key] keep", width, ""))
 	default:
-		lines = append(lines, ansi.Wrap("[tab] event  [ctrl+s] submit  [ctrl+x] discard  [enter] new line  [esc] cancel", width, ""))
+		lines = append(lines, ansi.Wrap("[tab] event  [ctrl+s] or [cmd+enter] submit  [ctrl+x] discard  [enter] new line  [esc] cancel", width, ""))
 	}
 	return strings.Join(lines, "\n")
 }
