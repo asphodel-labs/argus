@@ -3,9 +3,11 @@ name = "cm/cmdenter-02"
 author = "CM"
 created = "2026-12-23T08:54:30Z"
 base = "4a805da272fcdbf64a34b5b6f2f37621e926287f"
-status = "open"
-head = "4a805da272fcdbf64a34b5b6f2f37621e926287f"
+status = "merged"
+head = "5713aa5292451e5153e93d2fb92c08740807f6ee"
 ready_head = "5713aa5292451e5153e93d2fb92c08740807f6ee"
+merged_as = "7d8ca83269bc2f5ed55ca768aff9690d40589812"
+merged_by = "CM <cm@localhost>"
 external_id = "cmdenter#02"
 
 [[revisions]]
