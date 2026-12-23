@@ -5,4 +5,12 @@ created = "2026-12-23T22:52:08Z"
 base = "f62a55d2e426e4ea7cbd5ef04f16aaa412eebbb2"
 status = "open"
 head = "f62a55d2e426e4ea7cbd5ef04f16aaa412eebbb2"
+ready_head = "4f8108d532814f35ca5daa98a24146553a6b2d4b"
 external_id = "followemoji#01"
+
+[[revisions]]
+n = 1
+head = "4f8108d532814f35ca5daa98a24146553a6b2d4b"
+base = "f62a55d2e426e4ea7cbd5ef04f16aaa412eebbb2"
+time = "2026-12-23T22:53:46Z"
+desc = "cb0a3f3f97d188dc"
