@@ -21,7 +21,7 @@ var (
 	detailActions = []keymap.Action{
 		keymap.ActDown, keymap.ActUp, keymap.ActTop, keymap.ActBottom,
 		keymap.ActHalfPageDown, keymap.ActHalfPageUp, keymap.ActPageDown, keymap.ActPageUp,
-		keymap.ActNextSection, keymap.ActPrevSection, keymap.ActToggleFold, keymap.ActSelect,
+		keymap.ActNextSection, keymap.ActPrevSection, keymap.ActToggleFold, keymap.ActSelect, keymap.ActToggleDiffWrap,
 		keymap.ActLoad, keymap.ActFind, keymap.ActFindNext, keymap.ActFindPrev,
 	}
 	prActions = []keymap.Action{
@@ -82,6 +82,10 @@ func (m *Model) helpSections() []HelpSection {
 					case keymap.ActPrevTab:
 						if m.detail.tab == tabOverview {
 							desc = "Return to list"
+						}
+					case keymap.ActToggleDiffWrap:
+						if m.detail.tab != tabOverview {
+							continue
 						}
 					case keymap.ActSelect, keymap.ActToggleFold:
 						if files {

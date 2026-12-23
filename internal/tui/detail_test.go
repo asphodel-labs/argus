@@ -1645,7 +1645,7 @@ func TestOverviewChangesSize(t *testing.T) {
 		width, height int
 		diff          bool
 	}{
-		{40, 2, true}, {39, 2, false}, {40, 2, true}, {39, 2, false}, {39, 3, true}, {39, 2, false}, {39, 3, true}, {39, 60, true},
+		{40, 2, true}, {39, 2, true}, {39, 1, false}, {40, 2, true}, {39, 3, true}, {39, 60, true},
 	} {
 		d.offset = 1000
 		d.setSize(s.width, s.height+1)
@@ -1655,7 +1655,11 @@ func TestOverviewChangesSize(t *testing.T) {
 			t.Fatalf("%v offset %d: %s", s, d.offset, got)
 		}
 		if s.diff {
-			if !strings.HasPrefix(body, " ▾ --- a/file.go\n+++ b/file.go\n@@ -1,36 +1,36 @@\n"+strings.Repeat(" context\n", 35)+"-old\n+") || strings.ReplaceAll(strings.Split(body, "-old\n")[1], "\n", "") != "+"+strings.Repeat("x", 39) {
+			want := "+" + strings.Repeat("x", 39)
+			if s.width == 39 {
+				want = "+" + strings.Repeat("x", 37) + "…"
+			}
+			if !strings.HasPrefix(body, " ▾ --- a/file.go\n+++ b/file.go\n@@ -1,36 +1,36 @@\n"+strings.Repeat(" context\n", 35)+"-old\n+") || strings.Split(body, "-old\n")[1] != want {
 				t.Fatalf("%v: %s", s, body)
 			}
 		} else if strings.Contains(body, "@@") || !strings.Contains(body, "file.go  +1 -1") || !strings.Contains(body, "PR totals") {
@@ -1667,31 +1671,32 @@ func TestOverviewChangesSize(t *testing.T) {
 	}
 }
 
-func overviewRetryFixture() (model.PR, *changesDetailer) {
+func overviewLongFixture() (model.PR, *changesDetailer) {
 	pr, det := overviewFixture()
-	// Two headers, one hunk header, 33 context rows, a deletion and a
-	// three-row addition fill 20 screens. One context row wraps at 39.
 	det.files[1][0].Patch = "@@ -1,34 +1,34 @@\n" + strings.Repeat(" context\n", 32) + " " + strings.Repeat("y", 39) + "\n-old\n+" + strings.Repeat("x", 18000)
 	return pr, det
 }
 
 func TestOverviewChangesLongLine(t *testing.T) {
-	pr, det := overviewRetryFixture()
+	pr, det := overviewLongFixture()
 	m := newDetailModel(t, det, fixedNow, detailSnapshot(pr))
 	run(m, m.openPR(pr))
-	cut := "-old\n+" + strings.Repeat("x", 39) + "\n" + strings.Repeat("x", 40) + "\n… 17921 more characters"
-	for _, s := range []struct {
-		width, height int
-		want          string
-	}{
-		{40, 3, cut}, {40, 2, cut}, {39, 2, "Diff exceeds 20 screens."},
-		{40, 200, "-old\n+" + strings.Repeat("x", 39) + "\n" + strings.Repeat("x", 40) + "\n" + strings.Repeat("x", 40)},
-	} {
-		m.detail.setSize(s.width, s.height+1)
-		got := overviewLines(m)
-		if !strings.Contains(got, s.want) || strings.Contains(got, "more characters") != (s.want == cut) {
-			t.Fatalf("%v: %.700s", s, got)
+	m.focus = FocusDetail
+	for _, width := range []int{40, 39, 80} {
+		m.detail.setSize(width, 3)
+		cut := "-old\n+" + strings.Repeat("x", width-2) + "…"
+		if got := overviewLines(m); !strings.HasSuffix(got, cut) {
+			t.Fatalf("width %d: %.700s", width, got)
 		}
+		press(m, "w")
+		got := strings.ReplaceAll(overviewLines(m), "\n", "")
+		if !strings.HasSuffix(got, "-old+"+strings.Repeat("x", 18000)) {
+			t.Fatalf("wrap at %d: %.700s", width, got)
+		}
+		press(m, "w")
+	}
+	if len(det.requests) != 1 || det.callCount() != 1 {
+		t.Fatal(det.requests)
 	}
 }
 
@@ -1884,7 +1889,7 @@ func TestOverviewChangesFiles(t *testing.T) {
 }
 
 func TestOverviewChangesFoldedLimit(t *testing.T) {
-	pr, det := overviewRetryFixture()
+	pr, det := overviewLongFixture()
 	m := newDetailModel(t, det, fixedNow, detailSnapshot(pr))
 	run(m, m.openPR(pr))
 	m.focus = FocusDetail
@@ -1894,7 +1899,7 @@ func TestOverviewChangesFoldedLimit(t *testing.T) {
 	if got := overviewLines(m); !strings.Contains(got, "›▸ ---") || strings.Contains(got, "@@") {
 		t.Fatal(got)
 	}
-	d.setSize(39, 3)
+	d.setSize(39, 2)
 	got := overviewLines(m)
 	if len(d.items) != 1 || !strings.Contains(got, "›▸ file.go") || !strings.Contains(got, "Diff exceeds 20 screens.") || !strings.Contains(got, "file.go  +1 -1") || !strings.Contains(m.helpView(), "Next file") {
 		t.Fatal(got)
@@ -2146,8 +2151,12 @@ func TestOverviewChangesOnDemand(t *testing.T) {
 	check("Binary file", 2)
 	press(m, "J", "enter", "enter", "enter")
 	check("unknown (binary)", 3)
-	press(m, "J", "enter")
-	check("+A/one/truncated", 4)
+	d.setSize(10, 40)
+	press(m, "w", "J", "enter")
+	check("+A/one/tru\nncated", 4)
+	press(m, "w")
+	check("+A/one/tr…", 4)
+	d.setSize(65, 40)
 
 	other := pr
 	other.ID, other.Number = "B", 2
@@ -2191,5 +2200,125 @@ func TestOverviewChangesOnDemand(t *testing.T) {
 	check("+A/three/same", 9)
 	if d.items[1].line-d.offset != row {
 		t.Fatal("load above selection moved its header")
+	}
+}
+
+func TestOverviewChangesCells(t *testing.T) {
+	pr, det := overviewFixture()
+	// Each line is 24 cells, including the selected file markers.
+	fill := func(prefix string) string { return prefix + strings.Repeat("x", 22-ansi.StringWidth(prefix)) + "界" }
+	lines := []string{fill("›▾ --- a/"), fill("+++ b/"), fill("@@ -1,2 +1,2 @@ "), fill(" "), fill("-"), fill("+")}
+	f := &det.files[1][0]
+	f.PreviousFilename = strings.TrimPrefix(lines[0], "›▾ --- a/")
+	f.Filename = strings.TrimPrefix(lines[1], "+++ b/")
+	f.Patch = strings.Join(lines[2:], "\n")
+	m := newDetailModel(t, det, fixedNow, detailSnapshot(pr))
+	run(m, m.openPR(pr))
+	m.focus = FocusDetail
+	press(m, "J")
+	d := &m.detail
+	for _, width := range []int{24, 23, 22, 25} {
+		d.setSize(width, 10)
+		d.layout()
+		it := d.items[0]
+		if it.end-it.line != len(lines) {
+			t.Fatal(it)
+		}
+		for i, line := range lines {
+			want := line
+			if width < 24 {
+				want = line[:len(line)-len("界")-(23-width)] + "…"
+			}
+			if got := ansi.Strip(d.lines[it.line+i]); got != want {
+				t.Fatalf("width %d got %q want %q", width, got, want)
+			}
+		}
+		press(m, "w")
+		d.layout()
+		it = d.items[0]
+		if got := ansi.Strip(strings.Join(d.lines[it.line:it.end], "")); got != strings.Join(lines, "") {
+			t.Fatal(got)
+		}
+		press(m, "w")
+	}
+}
+
+func TestOverviewChangesReflow(t *testing.T) {
+	m, det := overviewFilesModel(t)
+	d := &m.detail
+	d.setSize(8, 3)
+	press(m, "J", "enter", "J", "J", "enter", "K", "w")
+	check := func(prefix string) {
+		t.Helper()
+		d.layout()
+		if d.fileCur != 1 || !d.fileFolds[fileKey{"A", "add.go"}] || !d.fileFolds[fileKey{"A", "new.go"}] || d.fileFolds[fileKey{"A", "gone.go"}] || !strings.HasPrefix(ansi.Strip(d.lines[d.offset]), prefix) {
+			t.Fatalf("offset %d selected %d folds %v: %s", d.offset, d.fileCur, d.fileFolds, overviewLines(m))
+		}
+	}
+	d.offset = d.items[1].line + d.items[1].headerRows + 1
+	press(m, "w")
+	check("@@")
+	press(m, "w")
+	check("@@")
+	d.offset++
+	d.setSize(11, 3)
+	check("@@")
+	d.setSize(7, 3)
+	check("@@")
+	d.setSize(7, 5)
+	press(m, "G", "w")
+	if d.offset != len(d.lines)-d.height || len(det.requests) != 1 {
+		t.Fatal(d.offset, len(d.lines), det.requests)
+	}
+}
+
+func TestOverviewChangesWrapSession(t *testing.T) {
+	m, det := overviewFilesModel(t)
+	d := &m.detail
+	for _, key := range []string{"h", "l", "l", "l"} {
+		press(m, key)
+		active := m.focus == FocusDetail && d.tab == tabOverview
+		if strings.Contains(m.helpView(), "Toggle diff wrap") != active {
+			t.Fatal(m.helpView())
+		}
+		before := overviewLines(m)
+		press(m, "w")
+		if active {
+			prefix, _, _ := strings.Cut(before, "Changes\n")
+			if !d.diffWrap || !strings.HasPrefix(overviewLines(m), prefix) {
+				t.Fatal("Overview description changed")
+			}
+			press(m, "w")
+		}
+		if d.diffWrap || before != overviewLines(m) {
+			t.Fatal(key)
+		}
+	}
+	press(m, "h", "h", "w")
+	run(m, m.openPR(det.prs["B"]))
+	d.setSize(10, 10)
+	d.layout()
+	if !d.diffWrap || d.items[0].headerRows != 4 {
+		t.Fatal(d.items)
+	}
+	fresh, _ := overviewFilesModel(t)
+	if fresh.detail.diffWrap {
+		t.Fatal("new session wraps")
+	}
+}
+
+func TestOverviewChangesOverLimit(t *testing.T) {
+	pr, det := overviewFixture()
+	// 2 headers, 1 hunk, 36 context lines and 2 edits exceed 40 by one.
+	det.files[1][0].Patch = "@@ -1,37 +1,37 @@\n" + strings.Repeat(" context\n", 36) + "-old\n+new"
+	m := newDetailModel(t, det, fixedNow, detailSnapshot(pr))
+	run(m, m.openPR(pr))
+	m.focus = FocusDetail
+	m.detail.setSize(40, 3)
+	for range 2 {
+		if got := overviewLines(m); !strings.Contains(got, "Diff exceeds 20 screens.") || strings.Contains(got, "@@") {
+			t.Fatal(got)
+		}
+		press(m, "w")
 	}
 }

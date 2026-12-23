@@ -19,7 +19,6 @@ var (
 type diffLine struct {
 	text, file string
 	rows       []string // the wrapped text that the pane shows
-	hidden     string   // the marker for the hidden text, or empty
 }
 
 // isCode reports if the line is a context, added, or removed line.
@@ -41,9 +40,6 @@ func renderDiff(lines []diffLine, st Styles) []string {
 			}
 			for _, row := range l.rows {
 				out = append(out, style.Render(row))
-			}
-			if l.hidden != "" {
-				out = append(out, st.Muted.Render(l.hidden))
 			}
 			i++
 			continue
@@ -108,7 +104,11 @@ func codeRows(l diffLine, tokens []chroma.Token, st Styles) []string {
 	var out []string
 	for i, row := range l.rows {
 		var b strings.Builder
-		if i == 0 {
+		cut := len(l.rows) == 1 && row != l.text
+		if cut {
+			row = strings.TrimSuffix(row, "…")
+		}
+		if i == 0 && row != "" {
 			b.WriteString(sign.Render(row[:1]))
 			row = row[1:]
 		}
@@ -124,10 +124,10 @@ func codeRows(l diffLine, tokens []chroma.Token, st Styles) []string {
 				tokens = tokens[1:]
 			}
 		}
+		if cut {
+			b.WriteString(base.Render("…"))
+		}
 		out = append(out, b.String())
-	}
-	if l.hidden != "" {
-		out = append(out, st.Muted.Render(l.hidden))
 	}
 	return out
 }

@@ -21,6 +21,14 @@ func TestOverviewChangesHighlight(t *testing.T) {
 		det.files[1] = []model.ChangedFile{{Filename: tc.file, Additions: new(1), Deletions: new(1), Patch: patch}}
 		m := newDetailModel(t, det, fixedNow, detailSnapshot(pr))
 		run(m, m.openPR(pr))
+		m.focus = FocusDetail
+		m.detail.setSize(7, 60)
+		m.detail.layout()
+		row := m.detail.lines[len(m.detail.lines)-2]
+		if ansi.Strip(row) != "+func …" || strings.Contains(row, keyword) != tc.colored || !strings.Contains(row, added) {
+			t.Fatalf("truncated %s: %q", tc.file, row)
+		}
+		press(m, "w")
 		for _, width := range []int{60, 7} {
 			m.detail.setSize(width, 60)
 			m.detail.layout()
@@ -55,7 +63,7 @@ func TestOverviewChangesHighlightCutLine(t *testing.T) {
 	m.detail.setSize(40, 6)
 	m.detail.layout()
 	last := m.detail.lines[len(m.detail.lines)-1]
-	if !strings.Contains(overviewLines(m), "more characters") || !strings.Contains(last, "38;2;255;123;114mfunc") {
+	if !strings.Contains(overviewLines(m), "xxxxxxxx…") || !strings.Contains(last, "38;2;255;123;114mfunc") {
 		t.Fatalf("%q", last)
 	}
 }
