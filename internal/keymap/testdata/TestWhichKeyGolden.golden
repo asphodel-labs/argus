@@ -1,7 +1,0 @@
-[90m╭──────────────────────────────────────────────────────────────────────────────╮[m
-[90m│[m [1m<Space>[m                                                                      [90m│[m
-[90m│[m [1;34m@[m → Assign users                    [1;34mU[m → Update the branch                    [90m│[m
-[90m│[m [1;34mC[m → CI runs of the default branch   [1;34mf[m → Rerun the failed checks              [90m│[m
-[90m│[m [1;34mF[m → Rerun all checks                [1;34ml[m → Load the PR, stay in the list        [90m│[m
-[90m│[m [1;34mR[m → Request a review                [1;34mr[m → Quote reply                          [90m│[m
-[90m╰──────────────────────────────────────────────────────────────────────────────╯[m
