@@ -1,0 +1,141 @@
+package gh
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/asphodel-labs/argus/internal/model"
+)
+
+func TestFollowUpSearch(t *testing.T) {
+	const base = `"state":"OPEN","author":{"login":"dev"},"history":{"nodes":[{"author":{"login":"me"},"state":"COMMENTED","submittedAt":"2026-01-02T00:00:00Z","commit":{"oid":"old"}}]}`
+	const commit = `"headRefOid":"new","commits":{"nodes":[{"commit":{"committedDate":"2026-01-01T00:00:00Z"}}]}`
+	const thread = `"discussions":{"nodes":[{"id":"thread","comments":{"nodes":[{"author":{"login":"me"},"createdAt":"2026-01-01T00:00:00Z"}],"pageInfo":{"hasNextPage":true,"endCursor":"comment"}}}]}`
+	handle := func(req gqlRequest) reply {
+		nodes, page := "", ""
+		switch req.Variables["q"] {
+		case QueryReviewRequested, QueryAssigned:
+			nodes = `{"id":"both","state":"OPEN"}`
+		case QueryReviewed:
+			if !strings.Contains(req.Query, "submittedAt") || strings.Contains(req.Query, " body ") {
+				t.Fatalf("unexpected selection %s", req.Query)
+			}
+			switch req.Variables["after"] {
+			case nil:
+				nodes = `{"id":"both",` + base + "," + commit + `},{"id":"quiet",` + base + `}`
+				page = `,"pageInfo":{"hasNextPage":true,"endCursor":"second"}`
+			case "second":
+				nodes = `{"id":"reply",` + base + "," + thread + `},{"id":"push",` + base + "," + commit + `}`
+			default:
+				t.Fatal(req.Variables)
+			}
+		case nil:
+			if req.Variables["id"] != "thread" || req.Variables["after"] != "comment" {
+				t.Fatal(req.Variables)
+			}
+			return reply{200, `{"data":{"node":{"more":{"nodes":[{"author":{"login":"dev"},"createdAt":"2026-01-04T00:00:00Z"}]}}}}`}
+		default:
+			t.Fatal(req.Variables)
+		}
+		viewer := ""
+		if req.Variables["q"] == QueryReviewed {
+			viewer = `"viewer":{"login":"Me"},`
+		}
+		return reply{200, `{"data":{` + viewer + `"search":{"nodes":[` + nodes + `]` + page + `}}}`}
+	}
+	for range 2 {
+		c, ft := newTestClient(t, handle)
+		res, err := c.NeedsMyReview(context.Background())
+		if err != nil || len(ft.requests()) != 5 || res.IssueCount != 3 || len(res.PRs) != 3 {
+			t.Fatalf("search: %+v %v", res, err)
+		}
+		for i, id := range []string{"both", "reply", "push"} {
+			pr := res.PRs[i]
+			if pr.ID != id || !pr.FollowUp || pr.FollowUpOnly != (i > 0) {
+				t.Fatalf("row %d: %+v", i, pr)
+			}
+		}
+	}
+}
+
+func TestFollowUpCycles(t *testing.T) {
+	var n prSummaryJSON
+	n.State = "OPEN"
+	n.Author = &actorJSON{Login: "dev"}
+	at := func(day int) time.Time { return time.Date(2026, 1, day, 0, 0, 0, 0, time.UTC) }
+	review := func(login, state string, day int) {
+		n.History.Nodes = append(n.History.Nodes, reviewEvent{Author: actorJSON{Login: login}, State: state, SubmittedAt: at(day)})
+	}
+	comment := func(login string, day int) threadComment {
+		return threadComment{Author: actorJSON{Login: login}, CreatedAt: at(day)}
+	}
+	thread := func(comments ...threadComment) discussion {
+		return discussion{Comments: historyPage[threadComment]{Nodes: comments}}
+	}
+	c := &Client{}
+	check := func(want bool) {
+		t.Helper()
+		pr, err := c.withFollowUp(context.Background(), n, "me", &RateLimit{})
+		if err != nil || pr.FollowUp != want {
+			t.Fatalf("due=%v want %v err=%v", pr.FollowUp, want, err)
+		}
+	}
+	review("me", "PENDING", 1)
+	n.Discussions.Nodes = []discussion{thread(comment("me", 1), comment("dev", 2))}
+	check(false)
+	review("me", "CHANGES_REQUESTED", 3)
+	n.UpdatedAt = at(8)
+	n.Discussions.Nodes = append(n.Discussions.Nodes, thread(comment("other", 1), comment("dev", 4)), thread(comment("me", 2), comment("other", 4)), thread(comment("dev", 4), comment("me", 5)))
+	pending := comment("me", 2)
+	pending.State = "PENDING"
+	n.Discussions.Nodes = append(n.Discussions.Nodes, thread(pending, comment("dev", 4)))
+	check(false)
+	review("me", "PENDING", 6)
+	review("other", "APPROVED", 7)
+	n.Discussions.Nodes = append(n.Discussions.Nodes, thread(comment("me", 1), comment("dev", 4), comment("other", 5)))
+	check(true)
+	review("me", "COMMENTED", 6)
+	check(false)
+	n.Discussions.Nodes = append(n.Discussions.Nodes, thread(comment("me", 5), comment("dev", 7)))
+	check(true)
+	n.Author.Login = "me"
+	check(false)
+	n.Author.Login = "dev"
+	review("me", "APPROVED", 8)
+	n.Discussions.Nodes = append(n.Discussions.Nodes, thread(comment("me", 5), comment("dev", 9)))
+	check(false)
+}
+
+func TestFollowUpSummaryCommit(t *testing.T) {
+	const review = `{"author":{"login":"me"},"state":"CHANGES_REQUESTED","submittedAt":"2026-01-02T00:00:00Z","commit":{"oid":"old"}}`
+	const reset = `,{"author":{"login":"me"},"state":"COMMENTED","submittedAt":"2026-01-04T00:00:00Z","commit":{"oid":"new"}}`
+	for _, tc := range []struct {
+		day, head, extra string
+		due              bool
+	}{
+		// Created locally before review, then pushed after submission.
+		{"01", "new", "", true},
+		{"02", "new", "", true},
+		{"03", "old", "", false},
+		{"03", "new", "", true},
+		{"03", "new", reset, false},
+	} {
+		c, _ := newTestClient(t, func(req gqlRequest) reply {
+			if !strings.Contains(req.Query, "history: reviews") || !strings.Contains(req.Query, "commit { oid }") || !strings.Contains(req.Query, "headRefOid") {
+				t.Fatal(req.Query)
+			}
+			return reply{200, `{"data":{"viewer":{"login":"me"},"repository":{"pullRequest":{
+ "id":"p","state":"OPEN","author":{"login":"dev"},"headRefOid":"` + tc.head + `",
+ "updatedAt":"2026-01-06T00:00:00Z",
+ "commits":{"nodes":[{"commit":{"committedDate":"2026-01-` + tc.day + `T00:00:00Z","statusCheckRollup":{"state":"SUCCESS"}}}]},
+ "history":{"nodes":[` + review + tc.extra + `]}
+ }}}}`}
+		})
+		pr, _, err := c.PRSummary(context.Background(), model.Repo{Owner: "a", Name: "b"}, 1)
+		if err != nil || !pr.FollowUpChecked || pr.FollowUp != tc.due {
+			t.Fatalf("%+v: due=%v err=%v", tc, pr.FollowUp, err)
+		}
+	}
+}

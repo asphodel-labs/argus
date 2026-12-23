@@ -684,8 +684,19 @@ func (p *Poller) replacePR(id string, pr model.PR) {
 		if j < 0 {
 			continue
 		}
-		if open {
-			sec.PRs[j] = pr
+		next := pr
+		if sec.Scope.Kind == ScopeNeedsReview {
+			old := sec.PRs[j]
+			if !next.FollowUpChecked {
+				next.FollowUp = next.FollowUp || old.FollowUp
+			}
+			next.FollowUpOnly = old.FollowUpOnly
+		} else {
+			next.FollowUp = false
+			next.FollowUpOnly = false
+		}
+		if open && (!next.FollowUpOnly || next.FollowUp) {
+			sec.PRs[j] = next
 			continue
 		}
 		sec.PRs = slices.Delete(sec.PRs, j, j+1)

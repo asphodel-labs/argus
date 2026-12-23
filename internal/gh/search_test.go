@@ -311,6 +311,8 @@ func TestNeedsMyReviewMerge(t *testing.T) {
 			return fixture(t, "search_page2.json")
 		case req.Variables["q"] == QueryAssigned:
 			return fixture(t, "search_assigned.json")
+		case req.Variables["q"] == QueryReviewed:
+			return reply{200, `{"data":{"search":{"nodes":[]}}}`}
 		default:
 			t.Errorf("unexpected request %v", req.Variables)
 			return reply{status: http.StatusInternalServerError, body: "{}"}
@@ -332,8 +334,8 @@ func TestNeedsMyReviewMerge(t *testing.T) {
 	if res.IssueCount != 4 {
 		t.Errorf("issue count = %d, want 4", res.IssueCount)
 	}
-	if len(ft.requests()) != 3 {
-		t.Errorf("requests = %d, want 3", len(ft.requests()))
+	if len(ft.requests()) != 4 {
+		t.Errorf("requests = %d, want 4", len(ft.requests()))
 	}
 }
 

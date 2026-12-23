@@ -605,6 +605,9 @@ func (l *listPane) renderPR(r listRow, width int, st Styles) string {
 	if s := r.pr.Stack; s.InStack() {
 		left += st.Muted.Render(fmt.Sprintf("[%d/%d]", s.Position, s.Size)) + " "
 	}
+	if r.pr.FollowUp {
+		left += st.Message.Render("Follow-up needed") + " "
+	}
 	left += r.pr.Title
 	right := st.Muted.Render(r.pr.Author.Login + " " + age(l.now().Sub(r.pr.UpdatedAt)))
 	room := width - lipgloss.Width(right) - 1
