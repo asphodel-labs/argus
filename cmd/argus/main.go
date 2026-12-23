@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 	"github.com/asphodel-labs/argus/internal/gh"
 	"github.com/asphodel-labs/argus/internal/keymap"
 	"github.com/asphodel-labs/argus/internal/launch"
+	"github.com/asphodel-labs/argus/internal/model"
 	"github.com/asphodel-labs/argus/internal/notify"
 	"github.com/asphodel-labs/argus/internal/poller"
 	"github.com/asphodel-labs/argus/internal/review"
@@ -177,26 +179,57 @@ func newWorktrees(cfg *config.Config) *review.Worktrees {
 // modeWord matches a /pr review mode: one word.
 var modeWord = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
-// runPR runs `argus pr [-mode <mode>] <url>`: the launch of the p key for
-// the PR link, from a process outside agterm.
-func runPR(cfg *config.Config, args []string) error {
+type prOptions struct {
+	repo     model.Repo
+	number   int
+	launcher launch.Claude
+}
+
+func parsePR(args []string, output io.Writer) (*prOptions, error) {
 	fs := flag.NewFlagSet("pr", flag.ContinueOnError)
+	fs.SetOutput(output)
 	fs.Usage = func() {
-		_, _ = fmt.Fprintln(fs.Output(), "usage: argus [-config <path>] pr [-mode <mode>] <url>")
+		_, _ = fmt.Fprintln(fs.Output(), "usage: argus [-config <path>] pr [-agent claude|pi|codex] [-mode <mode>] <url>")
 		fs.PrintDefaults()
 	}
-	mode := fs.String("mode", "", "the /pr review mode, for example interactive; empty makes /pr ask")
+	agent := fs.String("agent", "claude", "review agent (claude, pi or codex)")
+	mode := fs.String("mode", "", "review mode (one word). If omitted, Claude's /pr asks and Pi and Codex receive no mode")
 	if err := fs.Parse(args); err != nil {
-		return err
+		return nil, err
+	}
+	switch *agent {
+	case "claude", "pi", "codex":
+	default:
+		return nil, fmt.Errorf("unknown agent %q (want claude, pi or codex)", *agent)
 	}
 	if fs.NArg() != 1 {
 		fs.Usage()
-		return errors.New("pr needs one PR link")
+		return nil, errors.New("pr needs one PR link")
 	}
 	if *mode != "" && !modeWord.MatchString(*mode) {
-		return fmt.Errorf("mode %q must be one word", *mode)
+		return nil, fmt.Errorf("mode %q must be one word", *mode)
 	}
 	repo, n, err := launch.ParseURL(fs.Arg(0))
+	if err != nil {
+		return nil, err
+	}
+	return &prOptions{
+		repo:   repo,
+		number: n,
+		launcher: launch.Claude{
+			Agent:      *agent,
+			Bin:        binPath(*agent),
+			Mode:       *mode,
+			Background: true,
+		},
+	}, nil
+}
+
+func runPR(cfg *config.Config, args []string) error {
+	opts, err := parsePR(args, os.Stderr)
+	if errors.Is(err, flag.ErrHelp) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -205,18 +238,13 @@ func runPR(cfg *config.Config, args []string) error {
 		return err
 	}
 	ctx := context.Background()
-	pr, err := client.PRDetail(ctx, repo.Owner, repo.Name, n)
+	pr, err := client.PRDetail(ctx, opts.repo.Owner, opts.repo.Name, opts.number)
 	if err != nil {
 		return err
 	}
-	launcher := &launch.Claude{
-		Worktrees:  newWorktrees(cfg),
-		Runner:     execx.Exec{},
-		Bin:        binPath("claude"),
-		Mode:       *mode,
-		Background: true,
-	}
-	wt, err := launcher.Launch(ctx, pr)
+	opts.launcher.Worktrees = newWorktrees(cfg)
+	opts.launcher.Runner = execx.Exec{}
+	wt, err := opts.launcher.Launch(ctx, pr)
 	if errors.Is(err, launch.ErrSessionOpen) {
 		fmt.Fprintf(os.Stderr, "argus: a session for %s is open already\n", pr.URL)
 		return nil

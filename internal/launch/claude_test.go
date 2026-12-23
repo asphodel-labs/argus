@@ -340,3 +340,48 @@ func TestSessionOpenWithoutAgtermctl(t *testing.T) {
 		t.Fatalf("SessionOpen = %v, %v; want false, nil", open, err)
 	}
 }
+
+func TestReviewAgentLaunch(t *testing.T) {
+	for _, agent := range []string{"claude", "pi", "codex"} {
+		for _, mode := range []string{"", "interactive"} {
+			t.Run(agent+"/"+mode, func(t *testing.T) {
+				c, r, clone := setup(t)
+				c.Agent, c.Mode, c.Background, c.SessionID = agent, mode, true, ""
+				c.Bin = filepath.Join(t.TempDir(), "reviewer's "+agent)
+				if err := os.WriteFile(c.Bin, []byte(argsScript), 0755); err != nil {
+					t.Fatal(err)
+				}
+				pr := testPR()
+				wt, err := c.Launch(context.Background(), pr)
+				if err != nil {
+					t.Fatal(err)
+				}
+				dir := filepath.Join(clone, ".worktrees", "argus-pr-7")
+				want := []string{"agtermctl", "session", "new", "--workspace-name", "reviews", "--create-workspace", "--no-select", "--cwd", dir, "--name", "api#7", "--command", c.ClaudeCommand(pr)}
+				if got := r.calls[len(r.calls)-1]; wt.Dir != dir || !slices.Equal(got, want) {
+					t.Fatalf("dir %q, launch %q", wt.Dir, got)
+				}
+				prompt := "Review the pull request at " + pr.URL
+				if mode != "" {
+					prompt += " using review mode " + mode
+				}
+				if agent == "claude" {
+					prompt = "--setting-sources\nuser\n--strict-mcp-config\n/pr " + pr.URL
+					if mode != "" {
+						prompt += " " + mode
+					}
+				}
+				out, err := exec.Command("/bin/sh", "-c", c.InnerCommand(pr)).CombinedOutput()
+				if err != nil || string(out) != prompt+"\n" {
+					t.Fatalf("arguments %q, error %v", out, err)
+				}
+				r.calls = nil
+				r.replies[windowList] = reply{stdout: `{"result":{"windows":[{"id":"W1","open":true}]}}`}
+				r.replies["agtermctl tree --json --window W1"] = reply{stdout: `{"result":{"tree":{"cwd":"` + dir + `"}}}`}
+				if _, err := c.Launch(context.Background(), pr); !errors.Is(err, ErrSessionOpen) || len(r.calls) != 2 {
+					t.Fatalf("duplicate: %v, calls %q", err, r.calls)
+				}
+			})
+		}
+	}
+}

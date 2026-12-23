@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"flag"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -88,5 +90,62 @@ func TestNewNotifierStatsHook(t *testing.T) {
 	hook, ok := list[1].(*stats.Hook)
 	if !ok || hook == nil || hook.Template != tmpl || hook.User != "me" || hook.Runner == nil {
 		t.Fatalf("list[1] = %#v, want the stats hook", list[1])
+	}
+}
+
+func TestPRAgent(t *testing.T) {
+	const url = "https://github.com/acme/api/pull/7"
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	for _, agent := range []string{"", "claude", "pi", "codex"} {
+		name := agent
+		var args []string
+		if agent == "" {
+			name = "claude"
+		} else {
+			args = []string{"-agent", agent}
+		}
+		bin := filepath.Join(dir, name)
+		if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 1\n"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		for _, mode := range []string{"", "interactive"} {
+			flags := args
+			if mode != "" {
+				flags = append(flags, "-mode", mode)
+			}
+			opts, err := parsePR(append(flags, url), io.Discard)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := opts.launcher
+			if c.Agent != name || c.Bin != bin || c.Mode != mode || !c.Background || opts.repo.FullName() != "acme/api" || opts.number != 7 {
+				t.Fatalf("%v: %+v", flags, opts)
+			}
+		}
+	}
+	for _, tc := range []struct {
+		args []string
+		msg  string
+	}{
+		{[]string{"-agent", "", url}, "unknown agent"},
+		{[]string{"-agent=other", url}, "unknown agent"},
+		{[]string{"-agent", "pi", "-mode", "two words", url}, "one word"},
+		{[]string{"-agent", "codex", url + "/files"}, "not a GitHub PR link"},
+		{[]string{url, url}, "one PR link"},
+		{nil, "one PR link"},
+	} {
+		if _, err := parsePR(tc.args, io.Discard); err == nil || !strings.Contains(err.Error(), tc.msg) {
+			t.Errorf("%v: %v", tc.args, err)
+		}
+	}
+	var help strings.Builder
+	if _, err := parsePR([]string{"-h"}, &help); err != flag.ErrHelp {
+		t.Fatal(err)
+	}
+	for _, part := range []string{"[-agent claude|pi|codex]", "[-mode <mode>] <url>", `default "claude"`, "/pr asks"} {
+		if !strings.Contains(help.String(), part) {
+			t.Errorf("missing %q in %s", part, help.String())
+		}
 	}
 }
