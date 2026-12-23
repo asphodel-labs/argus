@@ -18,6 +18,7 @@ const MessageTimeout = 4 * time.Second
 // time of the last refresh, the last refresh error in red, and a transient
 // message.
 type StatusBar struct {
+	Saved bool
 	// Filters is the text of the active list filters. Empty means no filter.
 	Filters string
 	Queue   string
@@ -58,6 +59,9 @@ func (s *StatusBar) clearMessage(id int) {
 // Render returns the status bar for the width.
 func (s *StatusBar) Render(width int, st Styles) string {
 	var left []string
+	if s.Saved {
+		left = append(left, "Saved "+s.LastRefresh.Local().Format("15:04"))
+	}
 	if s.Filters != "" {
 		left = append(left, "filters: "+s.Filters)
 	}
@@ -67,6 +71,7 @@ func (s *StatusBar) Render(width int, st Styles) string {
 	switch {
 	case s.Err != nil:
 		left = append(left, st.Error.Render("refresh failed: "+firstLine(s.Err.Error())))
+	case s.Saved:
 	case s.LastRefresh.IsZero():
 		left = append(left, st.Muted.Render("loading…"))
 	default:

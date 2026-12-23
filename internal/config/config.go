@@ -17,6 +17,8 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/cli/go-gh/v2/pkg/auth"
+	ghconfig "github.com/cli/go-gh/v2/pkg/config"
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/asphodel-labs/argus/internal/execx"
@@ -472,6 +474,23 @@ func checkField(ident []string, typ reflect.Type) error {
 		return fmt.Errorf("field %q of a %s", ident[1], f.Type)
 	}
 	return nil
+}
+
+// LocalAccount identifies the active gh login without contacting GitHub.
+// Environment tokens can belong to someone else, even with a configured user.
+func LocalAccount(host, source string) string {
+	if source != "gh" && source != "oauth_token" {
+		return ""
+	}
+	cfg, err := ghconfig.Read(nil)
+	if err != nil || cfg == nil {
+		return ""
+	}
+	login, err := cfg.Get([]string{"hosts", auth.NormalizeHostname(host), "user"})
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(login)
 }
 
 // ResolveUser sets cfg.User from `gh api user` when the config has no user.

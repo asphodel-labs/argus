@@ -14,6 +14,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/cli/go-gh/v2/pkg/auth"
 
 	"github.com/asphodel-labs/argus/internal/commands"
 	"github.com/asphodel-labs/argus/internal/config"
@@ -65,6 +66,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	clientOptions, account := localLogin(cfg)
 	if err := config.ResolveUser(context.Background(), cfg, execx.Exec{}); err != nil {
 		return err
 	}
@@ -80,7 +82,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	client, err := gh.New(api.ClientOptions{})
+	client, err := gh.New(clientOptions)
 	if err != nil {
 		return err
 	}
@@ -94,6 +96,13 @@ func run() error {
 		MinRefreshGap:   cfg.MinRefreshGap,
 		PRPollInterval:  cfg.PRPollInterval,
 	})
+	cache, saved := state.OpenPRCache(stateDir, state.CacheKey{Host: clientOptions.Host, Account: account, User: cfg.User, Orgs: cfg.Orgs})
+	if cache != nil {
+		defer cache.Close()
+	}
+	if saved != nil && !p.RestoreDepth(saved.Snapshot) {
+		saved = nil
+	}
 	worktrees := newWorktrees(cfg)
 	reviewer := &review.Revdiff{
 		Worktrees: worktrees,
@@ -119,7 +128,7 @@ func run() error {
 		Clones:    worktrees,
 		SessionID: os.Getenv("AGTERM_SESSION_ID"),
 	}
-	m, err := tui.New(tui.Options{Context: ctx, Poller: p, Notifier: newNotifier(cfg, notifier), Detail: client, Styles: styles,
+	m, err := tui.New(tui.Options{Cache: cache, Saved: saved, Context: ctx, Poller: p, Notifier: newNotifier(cfg, notifier), Detail: client, Styles: styles,
 		Search: client, Orgs: cfg.Orgs, GitHub: client, Merges: merges, Runner: execx.Exec{}, Cloner: worktrees, Reviewer: reviewer, Launcher: launcher,
 		Commands: cfg.Commands, Commander: commander, LogViewer: commander,
 		Me: cfg.User, BotLogins: cfg.BotLogins, Keymap: km,
@@ -148,6 +157,17 @@ func run() error {
 	// Cleanup does not stop a git command halfway, so wait for it.
 	<-cleaned
 	return err
+}
+
+// Pin both clients to the credentials used for local cache selection.
+func localLogin(cfg *config.Config) (api.ClientOptions, string) {
+	host, _ := auth.DefaultHost()
+	token, source := auth.TokenForHost(host)
+	account := config.LocalAccount(host, source)
+	if cfg.User == "" {
+		cfg.User = account
+	}
+	return api.ClientOptions{Host: host, AuthToken: token}, account
 }
 
 // loadKeymap reads ~/.config/argus/keymap.toml over the default keymap. A
