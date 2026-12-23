@@ -1,0 +1,8 @@
+format = 1
+name = "cm/cmdhistory-01"
+author = "CM"
+created = "2026-12-23T22:40:47Z"
+base = "7a815bc4beae2634b1abe0b7efd202abcd2eaebd"
+status = "open"
+head = "7a815bc4beae2634b1abe0b7efd202abcd2eaebd"
+external_id = "cmdhistory#01"
