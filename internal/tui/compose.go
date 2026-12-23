@@ -64,10 +64,12 @@ func (m *Model) handleComposeKey(msg tea.KeyPressMsg) tea.Cmd {
 	det := &m.detail
 	_, cmd, handled := det.compose.d.Update(msg)
 	if !handled {
-		if msg.String() == "ctrl+c" {
+		switch literalKey(msg) {
+		case "ctrl+c":
 			return m.requestQuit()
+		case "esc":
+			det.closeCompose()
 		}
-		det.closeCompose()
 		return nil
 	}
 	det.showCompose()

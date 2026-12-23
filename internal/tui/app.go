@@ -710,7 +710,7 @@ func padRight(s string, width int) string {
 type confirmQuitDialog struct{}
 
 func (d *confirmQuitDialog) Update(msg tea.KeyPressMsg) (Dialog, tea.Cmd, bool) {
-	switch msg.String() {
+	switch literalKey(msg) {
 	case "y", "enter", "ctrl+c":
 		return d, tea.Quit, true
 	case "n", "esc", "q":
