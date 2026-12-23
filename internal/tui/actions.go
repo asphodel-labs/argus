@@ -72,7 +72,7 @@ type actionDoneMsg struct {
 	// after a success.
 	refresh bool
 	// toast is set only for a custom command invoked with Shift+P.
-	toast string
+	toast *reviewConfirmation
 }
 
 // action returns a command that runs fn off the update loop and reports
@@ -123,7 +123,7 @@ func (m *Model) handleActionDone(msg actionDoneMsg) tea.Cmd {
 		m.dialogs = slices.Delete(m.dialogs, at, at+1)
 	}
 	cmds := []tea.Cmd{m.status.SetMessage(msg.desc + ": done" + msg.note)}
-	if msg.toast != "" {
+	if msg.toast != nil {
 		cmds = append(cmds, m.toast.show(msg.toast))
 	}
 	if msg.refresh {

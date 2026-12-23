@@ -11,36 +11,54 @@ import (
 )
 
 type reviewToast struct {
-	text string
-	id   int
+	confirmation *reviewConfirmation
+	id           int
 }
 
 type clearReviewToastMsg struct{ id int }
 
-func reviewToastText(action string, number int) string {
-	return fmt.Sprintf("✓ %s · #%d", action, number)
+// Capture the launch target now, but fit the command to the width at render time.
+type reviewConfirmation struct {
+	command string // Empty for the built-in review.
+	number  int
 }
 
-func (t *reviewToast) show(text string) tea.Cmd {
-	t.text = text
+func (c reviewConfirmation) text(width int) string {
+	const prefix = "✓ "
+	ref := fmt.Sprintf("#%d", c.number)
+	label, suffix := "Review started", " · "+ref
+	if c.command != "" {
+		label, suffix = c.command, " done"+suffix
+	}
+	available := width - lipgloss.Width(prefix+suffix)
+	if available < 1 {
+		if lipgloss.Width(prefix+ref) <= width {
+			return prefix + ref
+		}
+		return ansi.Truncate(ref, width, "…")
+	}
+	return prefix + ansi.Truncate(label, available, "…") + suffix
+}
+
+func (t *reviewToast) show(confirmation *reviewConfirmation) tea.Cmd {
+	t.confirmation = confirmation
 	t.id++
 	id := t.id
 	return tea.Tick(MessageTimeout, func(time.Time) tea.Msg { return clearReviewToastMsg{id: id} })
 }
 
-// overlay covers only the first row inside the pane borders.
-func (t reviewToast) overlay(panes string, width int, style lipgloss.Style) string {
-	if t.text == "" || width < 5 {
-		return panes
+func (t reviewToast) overlay(main string, row, width int, style lipgloss.Style) string {
+	if t.confirmation == nil || width < 5 {
+		return main
 	}
-	lines := strings.SplitN(panes, "\n", 3)
-	if len(lines) < 3 {
-		return panes
+	lines := strings.SplitN(main, "\n", row+2)
+	if len(lines) <= row {
+		return main
 	}
-	banner := style.Render(ansi.Truncate(t.text, width-4, "…"))
+	banner := style.Render(t.confirmation.text(width - 4))
 	x := (width - lipgloss.Width(banner)) / 2
-	lines[1] = lipgloss.NewCompositor(
-		lipgloss.NewLayer(lines[1]),
+	lines[row] = lipgloss.NewCompositor(
+		lipgloss.NewLayer(lines[row]),
 		lipgloss.NewLayer(banner).X(x).Z(1),
 	).Render()
 	return strings.Join(lines, "\n")
