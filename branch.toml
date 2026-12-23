@@ -3,9 +3,11 @@ name = "cm/itemnav-01"
 author = "CM"
 created = "2026-12-23T08:15:59Z"
 base = "a9e9cb8505464b78d12198582973df1cb3bf8fb4"
-status = "open"
-head = "a9e9cb8505464b78d12198582973df1cb3bf8fb4"
+status = "merged"
+head = "467ae18fd2a3d8b1dd5e6a4cc76f4de6e82719ca"
 ready_head = "467ae18fd2a3d8b1dd5e6a4cc76f4de6e82719ca"
+merged_as = "a952899edc93d397f7782c73ff1055c1800bcf5f"
+merged_by = "CM <cm@localhost>"
 external_id = "itemnav#01"
 
 [[revisions]]
