@@ -1,0 +1,8 @@
+format = 1
+name = "cm/memory-1798014038022"
+author = "CM"
+created = "2026-12-23T08:20:38Z"
+base = "a952899edc93d397f7782c73ff1055c1800bcf5f"
+status = "open"
+head = "5da77d580214ddef33a94edf159a6d74010f93c9"
+ready_head = "5da77d580214ddef33a94edf159a6d74010f93c9"
