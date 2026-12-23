@@ -143,7 +143,7 @@ func TestCommandLineCompletion(t *testing.T) {
 	if line := lastLine(env.m); !strings.HasPrefix(line, ":█   draft ready close") {
 		t.Fatalf("last line %q", line)
 	}
-	env.typeText("r")
+	env.typeText("rea")
 	env.press("tab")
 	if line := lastLine(env.m); !strings.HasPrefix(line, ":ready█   ready") {
 		t.Fatalf("last line %q", line)

@@ -385,3 +385,27 @@ func TestReviewAgentLaunch(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewCommandPrompt(t *testing.T) {
+	pr := testPR()
+	pr.URL += "?q=it's $(echo unsafe)"
+	for _, agent := range []string{"claude", "pi", "codex"} {
+		c := Claude{Agent: agent, Bin: filepath.Join(t.TempDir(), "reviewer's "+agent), Mode: "quick"}
+		if err := os.WriteFile(c.Bin, []byte(argsScript), 0755); err != nil {
+			t.Fatal(err)
+		}
+		for _, slash := range []bool{true, false} {
+			c.SlashPrompt = slash
+			want := "/pr " + pr.URL + " quick\n"
+			if agent == "claude" {
+				want = "--setting-sources\nuser\n--strict-mcp-config\n" + want
+			} else if !slash {
+				want = "Review the pull request at " + pr.URL + " using review mode quick\n"
+			}
+			out, err := exec.Command("/bin/sh", "-c", c.InnerCommand(pr)).CombinedOutput()
+			if err != nil || string(out) != want {
+				t.Fatalf("%s slash=%t: %q, %v, want %q", agent, slash, out, err, want)
+			}
+		}
+	}
+}

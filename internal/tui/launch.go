@@ -3,6 +3,8 @@ package tui
 import (
 	"context"
 	"errors"
+	"os/exec"
+	"slices"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -17,12 +19,40 @@ type Launcher interface {
 	Launch(ctx context.Context, pr model.PR) (review.Worktree, error)
 }
 
-// claudeDoneMsg carries the result of one Claude launch.
+// claudeDoneMsg carries the result of one review agent launch.
 type claudeDoneMsg struct {
+	agent   string
 	pr      model.PR
 	wt      review.Worktree
 	err     error
 	toastID int
+}
+
+var reviewAgentNames = map[string]string{"claude": "Claude", "pi": "Pi", "codex": "Codex"}
+
+func (m *Model) reviewCommand(args []string) tea.Cmd {
+	if len(args) != 2 || reviewAgentNames[args[0]] == "" ||
+		!slices.Contains([]string{"full", "quick", "interactive"}, args[1]) {
+		return m.status.SetMessage("usage: :review <claude|pi|codex> <full|quick|interactive>")
+	}
+	if !m.detail.hasSel {
+		return m.status.SetMessage("move the cursor to a PR")
+	}
+	detail, loaded := m.detail.cache[m.detail.sel.ID]
+	if !loaded {
+		return m.status.SetMessage("the PR detail is not loaded yet")
+	}
+	base, ok := m.launcher.(*launch.Claude)
+	if !ok {
+		return m.status.SetMessage(args[0] + " launch is not available")
+	}
+	bin, err := exec.LookPath(args[0])
+	if err != nil {
+		return m.status.SetMessage(args[0] + " is not available on PATH")
+	}
+	l := *base
+	l.Agent, l.Bin, l.Mode, l.SlashPrompt = args[0], bin, args[1], true
+	return m.launchAgent(detail.pr, &l, l.Agent, true)
 }
 
 // launchClaude starts the Claude session for the PR detail in a command.
@@ -30,22 +60,26 @@ func (m *Model) launchClaude(pr model.PR, confirm bool) tea.Cmd {
 	if m.launcher == nil {
 		return m.status.SetMessage("Claude launch is not available")
 	}
-	ctx, l := m.ctx, m.launcher
+	return m.launchAgent(pr, m.launcher, "claude", confirm)
+}
+
+func (m *Model) launchAgent(pr model.PR, l Launcher, agent string, confirm bool) tea.Cmd {
+	ctx := m.ctx
 	var toastID int
 	if confirm {
-		toastID = m.toast.start("Claude review", pr.Number)
+		toastID = m.toast.start(reviewAgentNames[agent]+" review", pr.Number)
 	}
 	run := func() tea.Msg {
 		wt, err := l.Launch(ctx, pr)
-		return claudeDoneMsg{pr: pr, wt: wt, err: err, toastID: toastID}
+		return claudeDoneMsg{agent: agent, pr: pr, wt: wt, err: err, toastID: toastID}
 	}
-	return tea.Batch(m.status.SetMessage("claude: start "+prRef(pr)), run)
+	return tea.Batch(m.status.SetMessage(agent+": start "+prRef(pr)), run)
 }
 
 // handleClaudeDone opens the clone prompt for a missing clone, or shows
 // the result.
 func (m *Model) handleClaudeDone(msg claudeDoneMsg) tea.Cmd {
-	ref := prRef(msg.pr)
+	ref := msg.agent + " " + prRef(msg.pr)
 	var missing *review.MissingClone
 	if errors.As(msg.err, &missing) {
 		m.toast.clear(msg.toastID)
@@ -54,13 +88,13 @@ func (m *Model) handleClaudeDone(msg claudeDoneMsg) tea.Cmd {
 	var status string
 	switch {
 	case errors.Is(msg.err, launch.ErrNoAgterm):
-		status = "Claude launch requires agterm"
+		status = reviewAgentNames[msg.agent] + " launch requires agterm"
 	case errors.Is(msg.err, launch.ErrSessionOpen):
-		status = "claude " + ref + ": a session is open already"
+		status = ref + ": a session is open already"
 	case msg.err != nil:
-		status = "claude " + ref + " failed: " + firstLine(msg.err.Error())
+		status = ref + " failed: " + firstLine(msg.err.Error())
 	default:
-		status = withWarning("claude "+ref+": session started", msg.wt)
+		status = withWarning(ref+": session started", msg.wt)
 	}
 	return tea.Batch(m.status.SetMessage(status), m.toast.finish(msg.toastID, msg.err))
 }

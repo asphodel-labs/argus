@@ -51,6 +51,8 @@ type Claude struct {
 	// Mode is the review mode, for example "interactive". Empty means
 	// that /pr asks for the mode.
 	Mode string
+	// SlashPrompt sends /pr to Pi and Codex for the TUI :review command.
+	SlashPrompt bool
 	// Background is true for a launch from a process outside agterm, for
 	// example `argus pr`. The launch then does not need SessionID, and the
 	// new session does not take the focus.
@@ -88,14 +90,15 @@ func (c *Claude) InnerCommand(pr model.PR) string {
 	}
 	words := []string{bin}
 	var prompt string
-	switch agent {
-	case "pi", "codex":
+	if agent == "claude" {
+		words = append(words, "--setting-sources", "user", "--strict-mcp-config")
+	}
+	if !c.SlashPrompt && (agent == "pi" || agent == "codex") {
 		prompt = "Review the pull request at " + pr.URL
 		if c.Mode != "" {
 			prompt += " using review mode " + c.Mode
 		}
-	default:
-		words = append(words, "--setting-sources", "user", "--strict-mcp-config")
+	} else {
 		prompt = "/pr " + pr.URL
 		if c.Mode != "" {
 			prompt += " " + c.Mode

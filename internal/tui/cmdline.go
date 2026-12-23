@@ -66,6 +66,9 @@ func (m *Model) newCommandLine() *commandLine {
 	for i, c := range cmds {
 		names[i] = c.name
 	}
+	if !slices.Contains(names, "review") {
+		names = append(names, "review")
+	}
 	return &commandLine{names: names}
 }
 
@@ -148,6 +151,9 @@ func (m *Model) handleCommandLine(msg commandLineMsg) tea.Cmd {
 		if c.name == msg.name {
 			return c.run(m)
 		}
+	}
+	if fields := strings.Fields(msg.name); len(fields) > 0 && fields[0] == "review" {
+		return m.reviewCommand(fields[1:])
 	}
 	return m.status.SetMessage("unknown command: " + msg.name)
 }
