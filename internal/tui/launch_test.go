@@ -181,7 +181,11 @@ func testReviewCommand(t *testing.T) {
 	defer time.Sleep(2 * MessageTimeout) // Drain the timers skipped by drive.
 	root := t.TempDir()
 	t.Setenv("PATH", root)
-	agents := []string{"claude", "pi", "codex"}
+	line := (&Model{}).newCommandLine()
+	agents := line.options("review ")
+	if !slices.Equal(agents, []string{"claude", "pi", "codex"}) {
+		t.Fatal(agents)
+	}
 	for _, agent := range agents {
 		if err := os.WriteFile(filepath.Join(root, agent), []byte("#!/bin/sh\n"), 0755); err != nil {
 			t.Fatal(err)
@@ -211,6 +215,7 @@ func testReviewCommand(t *testing.T) {
 	m.launcher, m.cloner = base, base.Worktrees
 	const windows = "agtermctl window list --json"
 	env.runner.stdout = map[string]string{windows: `{"result":{"windows":[]}}`}
+	labels := map[string]string{"claude": "Claude", "pi": "Pi", "codex": "Codex"}
 	checkLaunch := func(bin, agent, mode string) {
 		t.Helper()
 		var launches [][]string
@@ -234,23 +239,39 @@ func testReviewCommand(t *testing.T) {
 		if got := m.Status().Message(); !strings.HasPrefix(got, agent+" acme/api#7: session started; warning:") {
 			t.Fatalf("feedback %q", got)
 		}
-		if toast := m.toast.confirmation; toast == nil || toast.state != "done" || toast.number != 7 || toast.command != reviewAgentNames[agent]+" review" {
+		if toast := m.toast.confirmation; toast == nil || toast.state != "done" || toast.number != 7 || toast.command != labels[agent]+" review" {
 			t.Fatalf("confirmation %+v", toast)
 		}
 		env.runner.calls = nil
 	}
 	for _, agent := range agents {
-		for _, mode := range []string{"full", "quick", "interactive"} {
-			env.runLine("review " + agent + " " + mode)
+		modes := line.options("review " + agent + " ")
+		if !slices.Equal(modes, []string{"full", "quick", "interactive"}) {
+			t.Fatalf("%s modes %q", agent, modes)
+		}
+		for _, mode := range modes {
+			env.press(":", "r", "tab", "space")
+			env.typeText(agent[:2])
+			env.press("tab", "space", mode[:1], "tab")
+			if len(env.runner.calls) != 0 || m.topDialog() == nil {
+				t.Fatalf("Tab submitted %s %s: %q", agent, mode, env.runner.calls)
+			}
+			_, submit := m.Update(key("enter"))
+			_, run := m.Update(submit())
+			if toast := m.toast.confirmation; toast == nil || toast.state != "running" || toast.number != 7 || toast.command != labels[agent]+" review" {
+				t.Fatalf("before launch of %s %s: %+v", agent, mode, toast)
+			}
+			drive(m, run)
 			checkLaunch(filepath.Join(root, agent), agent, mode)
 		}
 	}
 	env.press("p")
 	checkLaunch("/default/claude", "claude", "")
-	for _, line := range []string{"review", "review pi", "review pi quick extra", "review other full", "review claude slow"} {
+	previous := m.toast.confirmation
+	for _, line := range []string{"review", "review pi", "review pi quick extra", "review other full", "review claude slow", "review cl full", "review pi q"} {
 		env.runLine(line)
-		if got := m.Status().Message(); got != "usage: :review <claude|pi|codex> <full|quick|interactive>" {
-			t.Fatalf("%s: %q", line, got)
+		if got := m.Status().Message(); got != "usage: :review <claude|pi|codex> <full|quick|interactive>" || len(env.runner.calls) != 0 || m.toast.confirmation != previous {
+			t.Fatalf("%s: %q, calls %q, confirmation %+v", line, got, env.runner.calls, m.toast.confirmation)
 		}
 	}
 	m.detail.hasSel = false
@@ -288,15 +309,11 @@ func testReviewCommand(t *testing.T) {
 
 	fc := &fakeCommander{}
 	custom := newCommandModel(t, []config.Command{customCommand("review", "X")}, fc)
-	for _, model := range []*Model{m, custom.m} {
-		c := model.newCommandLine()
-		c.text = []rune("rev")
-		c.complete()
-		if string(c.text) != "review" || !slices.Equal(c.matches(), []string{"review"}) {
-			t.Fatal(c.names)
-		}
+	custom.press(":", "r", "tab")
+	if runs, _ := fc.runs(); len(runs) != 0 || !strings.HasPrefix(lastLine(custom.m), ":review█ claude   claude pi codex") {
+		t.Fatalf("runs %v, line %q", runs, lastLine(custom.m))
 	}
-	custom.runLine("review")
+	custom.press("enter")
 	custom.runLine("review pi quick")
 	if runs, _ := fc.runs(); len(runs) != 1 || runs[0].Name != "review" || custom.m.Status().Message() != "pi launch is not available" {
 		t.Fatal(runs, custom.m.Status().Message())

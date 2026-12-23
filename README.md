@@ -415,8 +415,14 @@ An error shows in the dialog, and the runs stay. Outside agterm, `L` shows "log 
 
 ## Command line
 
-`:` opens the command line in place of the status bar. The line shows the command names that start with the text.
-`tab` completes the name, `enter` runs the command, and `esc` closes the line.
+`:` opens the command line in place of the status bar. The line lists matches for the current word
+and shows a dim suggestion after the cursor. Press `Tab` to complete one word without adding a space.
+Press `Tab` again to cycle through the matches. After the last match, the first one returns.
+
+For example, `:r<Tab> cl<Tab> q<Tab>` gives `:review claude quick`.
+Type the spaces yourself to move to the next word. Argus previews it as soon as the preceding word is complete.
+`Enter` runs only the text you typed or accepted with `Tab`. The dim suggestion stays out of the command and history.
+`Esc` closes the line.
 
 `Up` recalls commands from this session, newest first. `Down` moves toward newer commands
 until you reach the newest entry. Press `Down` once more to restore the exact text you had before the first `Up`.

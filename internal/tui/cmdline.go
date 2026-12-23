@@ -4,8 +4,10 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/asphodel-labs/argus/internal/config"
@@ -51,11 +53,12 @@ type commandLineMsg struct {
 }
 
 // commandLine is the dialog of the ":" key. It shows one text line in
-// place of the status bar. tab completes a command name, enter runs the
+// place of the status bar. tab completes one word, enter runs the
 // command, and esc closes the line.
 type commandLine struct {
 	names []string
 	text  []rune
+	cycle *wordCompletion
 
 	history []string
 	pos     int // len(history) is the current input
@@ -65,10 +68,13 @@ type commandLine struct {
 // newCommandLine returns the command line with the command names of the
 // model.
 func (m *Model) newCommandLine() *commandLine {
-	cmds := m.lineCommands()
-	names := make([]string, len(cmds))
-	for i, c := range cmds {
-		names[i] = c.name
+	var names []string
+	for _, c := range m.lineCommands() {
+		name, _, _ := strings.Cut(c.name, " ")
+		// A custom :merge can coexist with :merge force.
+		if name != "merge" || !slices.Contains(names, name) {
+			names = append(names, name)
+		}
 	}
 	if !slices.Contains(names, "review") {
 		names = append(names, "review")
@@ -79,7 +85,11 @@ func (m *Model) newCommandLine() *commandLine {
 // Update handles every key but esc and ctrl+c, so that each letter types
 // into the line.
 func (c *commandLine) Update(msg tea.KeyPressMsg) (Dialog, tea.Cmd, bool) {
-	switch msg.String() {
+	key := msg.String()
+	if key != "tab" {
+		c.cycle = nil
+	}
+	switch key {
 	case "esc", "ctrl+c":
 		return c, nil, false
 	case "enter":
@@ -114,41 +124,83 @@ func (c *commandLine) Update(msg tea.KeyPressMsg) (Dialog, tea.Cmd, bool) {
 	return c, nil, true
 }
 
-// matches returns the command names that start with the text.
-func (c *commandLine) matches() []string {
-	prefix := string(c.text)
-	var out []string
-	for _, n := range c.names {
-		if strings.HasPrefix(n, prefix) {
-			out = append(out, n)
-		}
+// options returns the choices after the preceding words.
+func (c *commandLine) options(before string) []string {
+	words := strings.Fields(before)
+	switch {
+	case len(words) == 0:
+		return c.names
+	case len(words) == 1 && words[0] == "review":
+		return reviewAgents
+	case len(words) == 2 && words[0] == "review" && slices.Contains(reviewAgents, words[1]):
+		return reviewModes
+	case strings.TrimLeftFunc(before, unicode.IsSpace) == "merge ":
+		return []string{"force"}
 	}
-	return out
+	return nil
 }
 
-// complete extends the text to the longest common prefix of the matching
-// command names.
+type wordCompletion struct {
+	start   int // rune index of the word being replaced
+	matches []string
+	index   int
+}
+
+func (c *commandLine) completion() wordCompletion {
+	start := len(c.text)
+	for start > 0 && !unicode.IsSpace(c.text[start-1]) {
+		start--
+	}
+	prefix := string(c.text[start:])
+	w := wordCompletion{start: start}
+	for _, name := range c.options(string(c.text[:start])) {
+		if strings.HasPrefix(name, prefix) {
+			w.matches = append(w.matches, name)
+		}
+	}
+	// Keep the list in command order even when predicting a later entry.
+	if i := slices.Index(w.matches, prefix); i >= 0 {
+		w.index = i
+	} else if prefix == "r" || prefix == "re" {
+		if i := slices.Index(w.matches, "review"); i >= 0 {
+			w.index = i
+		}
+	}
+	return w
+}
+
+// Consecutive Tabs replace the same word using the original prefix's matches.
 func (c *commandLine) complete() {
-	found := c.matches()
-	if len(found) == 0 {
-		return
-	}
-	// The prefix is a rune slice, so that a cut does not split a
-	// multi-byte rune.
-	common := []rune(found[0])
-	for _, n := range found[1:] {
-		for !strings.HasPrefix(n, string(common)) {
-			common = common[:len(common)-1]
+	if c.cycle == nil {
+		w := c.completion()
+		if len(w.matches) == 0 {
+			return
 		}
+		c.cycle = &w
 	}
-	c.text = common
+	w := c.cycle
+	c.text = append(c.text[:w.start], []rune(w.matches[w.index])...)
+	w.index = (w.index + 1) % len(w.matches)
 }
 
-// View returns the line: the text and the matching command names.
+// Preview the next word after an exact match. Only a typed space advances
+// completion to that word.
 func (c *commandLine) View(width int) string {
-	line := ":" + string(c.text) + "█"
-	if found := c.matches(); len(found) > 0 {
-		line += "   " + strings.Join(found, " ")
+	text := string(c.text)
+	line := ":" + text + "█"
+	w := c.completion()
+	if len(w.matches) > 0 {
+		suffix := strings.TrimPrefix(w.matches[w.index], string(c.text[w.start:]))
+		if suffix == "" {
+			if next := c.options(text + " "); len(next) > 0 {
+				w.matches = next
+				suffix = " " + next[0]
+			}
+		}
+		if suffix != "" {
+			line += lipgloss.NewStyle().Faint(true).Render(suffix)
+		}
+		line += "   " + strings.Join(w.matches, " ")
 	}
 	return ansi.Truncate(line, width, "…")
 }

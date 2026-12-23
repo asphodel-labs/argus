@@ -2,13 +2,17 @@ package tui
 
 import (
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/asphodel-labs/argus/internal/config"
 	"github.com/asphodel-labs/argus/internal/model"
 )
 
@@ -138,43 +142,170 @@ func TestCommandLineUnknownName(t *testing.T) {
 }
 
 func TestCommandLineCompletion(t *testing.T) {
-	env := newActionModel(t, draftPR())
-	env.press(":")
-	if line := lastLine(env.m); !strings.HasPrefix(line, ":█   draft ready close") {
-		t.Fatalf("last line %q", line)
-	}
-	env.typeText("rea")
-	env.press("tab")
-	if line := lastLine(env.m); !strings.HasPrefix(line, ":ready█   ready") {
-		t.Fatalf("last line %q", line)
-	}
-	env.press("enter")
-	if calls := env.gh.Calls(); !slices.Equal(calls, []string{"MarkReady PR_1"}) {
-		t.Fatalf("calls %q", calls)
-	}
-}
+	t.Run("example", func(t *testing.T) {
+		env := newActionModel(t, openPR())
+		env.press(":", "r", "tab", "space", "c", "l", "tab", "space", "q", "tab")
+		if got := lastLine(env.m); !strings.HasPrefix(got, ":review claude quick█   quick") {
+			t.Fatal(got)
+		}
+		if len(env.m.commandHistory) != 0 || len(env.runner.calls) != 0 || len(env.gh.Calls()) != 0 {
+			t.Fatal("Tab ran a command")
+		}
+	})
 
-func TestCommandLineCommonPrefix(t *testing.T) {
-	c := &commandLine{names: []string{"stack-sync", "stack-push", "close"}}
-	c.text = []rune("s")
-	c.complete()
-	if got := string(c.text); got != "stack-" {
-		t.Fatalf("text %q", got)
-	}
-	c.text = []rune("x")
-	c.complete()
-	if got := string(c.text); got != "x" {
-		t.Fatalf("text %q", got)
-	}
-}
+	t.Run("matches and dim preview", func(t *testing.T) {
+		c := (&Model{}).newCommandLine()
+		for _, tc := range []struct{ input, suffix, list string }{
+			{"", "draft", "draft ready close merge q queue review"},
+			{"r", "eview", "ready review"},
+			{"re", "view", "ready review"},
+			{"rea", "dy", "ready"},
+			{"q", "", "q queue"},
+			{"qu", "eue", "queue"},
+			{"merge", " force", "force"},
+			{"merge f", "orce", "force"},
+			{"review", " claude", "claude pi codex"},
+			{"review ", "claude", "claude pi codex"},
+			{"review c", "laude", "claude codex"},
+			{"review cl", "aude", "claude"},
+			{"review pi", " full", "full quick interactive"},
+			{"review pi ", "full", "full quick interactive"},
+			{"review codex i", "nteractive", "interactive"},
+		} {
+			c.text = []rune(tc.input)
+			want := ":" + tc.input + "█"
+			if tc.suffix != "" {
+				want += lipgloss.NewStyle().Faint(true).Render(tc.suffix)
+			}
+			want += "   " + tc.list
+			if got := c.View(120); got != want || string(c.text) != tc.input {
+				t.Errorf("input %q: view %q, want %q, text %q", tc.input, got, want, c.text)
+			}
+		}
+	})
 
-func TestCommandLineCommonPrefixMultiByte(t *testing.T) {
-	c := &commandLine{names: []string{"sync-é", "sync-ê"}}
-	c.text = []rune("s")
-	c.complete()
-	if got := string(c.text); got != "sync-" {
-		t.Fatalf("text %q", got)
+	// Drive the dialog directly so even a deferred command from Tab fails.
+	press := func(t *testing.T, c *commandLine, k, want string) {
+		t.Helper()
+		d, cmd, handled := c.Update(key(k))
+		if !handled || d != c || cmd != nil || string(c.text) != want {
+			t.Fatalf("after %s: text %q, want %q, handled %v, command %v", k, c.text, want, handled, cmd != nil)
+		}
 	}
+	t.Run("cycle and wrap", func(t *testing.T) {
+		for _, tc := range []struct {
+			input string
+			want  []string
+		}{
+			{"r", []string{"review", "ready", "review"}},
+			{"re", []string{"review", "ready", "review"}},
+			{"q", []string{"q", "queue", "q"}},
+			{"qu", []string{"queue", "queue"}},
+			{"mer", []string{"merge", "merge"}},
+			{"merge ", []string{"merge force", "merge force"}},
+			{"review ", []string{"review claude", "review pi", "review codex", "review claude"}},
+			{"review c", []string{"review claude", "review codex", "review claude"}},
+			{"review pi ", []string{"review pi full", "review pi quick", "review pi interactive", "review pi full"}},
+		} {
+			c := (&Model{}).newCommandLine()
+			c.text = []rune(tc.input)
+			for _, want := range tc.want {
+				press(t, c, "tab", want)
+			}
+		}
+	})
+	t.Run("editing starts a new cycle", func(t *testing.T) {
+		c := (&Model{}).newCommandLine()
+		press(t, c, "r", "r")
+		press(t, c, "tab", "review")
+		press(t, c, "backspace", "revie")
+		press(t, c, "tab", "review")
+		press(t, c, "space", "review ")
+		press(t, c, "tab", "review claude")
+		press(t, c, "x", "review claudex")
+		press(t, c, "tab", "review claudex")
+	})
+	t.Run("no match", func(t *testing.T) {
+		for _, input := range []string{"xyz", "re ", "review z", "review unknown ", "review pi x", "review pi full ", "merge x", "q "} {
+			c := (&Model{}).newCommandLine()
+			c.text = []rune(input)
+			if got := c.View(80); got != ":"+input+"█" {
+				t.Errorf("unexpected suggestion %q", got)
+			}
+			press(t, c, "tab", input)
+		}
+	})
+	t.Run("configured commands", func(t *testing.T) {
+		fc := &fakeCommander{}
+		env := newCommandModel(t, []config.Command{
+			customCommand("stack-sync", ""), customCommand("stack-push", ""),
+			customCommand("stack", ""), customCommand("merge", ""), customCommand("review", ""),
+		}, fc)
+		env.press(":")
+		c := env.m.topDialog().(*commandLine)
+		if got := strings.Join(c.names, " "); got != "draft ready close merge q queue stack-sync stack-push stack review" {
+			t.Fatal(got)
+		}
+		env.typeText("st")
+		press(t, c, "tab", "stack-sync")
+		press(t, c, "tab", "stack-push")
+		press(t, c, "tab", "stack")
+		press(t, c, "tab", "stack-sync")
+		if runs, _ := fc.runs(); len(runs) != 0 {
+			t.Fatal(runs)
+		}
+		env.press("esc", ":")
+		env.typeText("stack")
+		env.press("tab", "enter")
+		env.press(":", "m", "tab", "enter")
+		if runs, _ := fc.runs(); len(runs) != 2 || runs[0].Name != "stack" || runs[1].Name != "merge" {
+			t.Fatal(runs)
+		}
+	})
+	t.Run("multibyte and width", func(t *testing.T) {
+		c := &commandLine{names: []string{"同步-é", "同步-ê"}}
+		press(t, c, "同", "同")
+		for width := 0; width < 24; width++ {
+			if got := c.View(width); !utf8.ValidString(got) || ansi.StringWidth(got) > width {
+				t.Fatalf("width %d: %q", width, got)
+			}
+		}
+		press(t, c, "tab", "同步-é")
+		press(t, c, "tab", "同步-ê")
+		press(t, c, "backspace", "同步-")
+		press(t, c, "tab", "同步-é")
+	})
+	t.Run("ready runs on Enter", func(t *testing.T) {
+		env := newActionModel(t, draftPR())
+		env.press(":", "r", "e", "a", "tab")
+		if line := lastLine(env.m); !strings.HasPrefix(line, ":ready█   ready") || len(env.gh.Calls()) != 0 {
+			t.Fatalf("last line %q, calls %q", line, env.gh.Calls())
+		}
+		env.press("enter")
+		if calls := env.gh.Calls(); !slices.Equal(calls, []string{"MarkReady PR_1"}) {
+			t.Fatalf("calls %q", calls)
+		}
+	})
+	t.Run("README", func(t *testing.T) {
+		data, err := os.ReadFile("../../README.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, section, ok := strings.Cut(string(data), "## Command line\n")
+		section, _, _ = strings.Cut(section, "\n## ")
+		for _, want := range []string{
+			"`:r<Tab> cl<Tab> q<Tab>` gives `:review claude quick`",
+			"complete one word without adding a space", "Type the spaces yourself",
+			"Press `Tab` again to cycle", "`Enter` runs only the text you typed or accepted",
+		} {
+			if !ok || !strings.Contains(section, want) {
+				t.Errorf("missing command line instruction %q", want)
+			}
+		}
+		if strings.Contains(strings.ToLower(section), "common prefix") {
+			t.Error("obsolete completion instructions")
+		}
+	})
 }
 
 func TestCommandLineDoubleEnter(t *testing.T) {
@@ -339,6 +470,10 @@ func TestCommandLineCompletesMergeForce(t *testing.T) {
 	env.press(":")
 	env.typeText("mer")
 	env.press("tab")
+	if line := lastLine(env.m); !strings.HasPrefix(line, ":merge█ force   force") {
+		t.Fatalf("last line %q", line)
+	}
+	env.press("space", "f", "tab")
 	if line := lastLine(env.m); !strings.HasPrefix(line, ":merge force█") {
 		t.Fatalf("last line %q", line)
 	}
@@ -352,6 +487,34 @@ func TestCommandLineHistory(t *testing.T) {
 			t.Fatalf("after %s got %q, want %q", key, got, want)
 		}
 	}
+	t.Run("Enter excludes previews", func(t *testing.T) {
+		e := newActionModel(t, openPR())
+		e.runLine("cl")
+		if got := e.m.Status().Message(); got != "unknown command: cl" || len(e.gh.Calls()) != 0 {
+			t.Fatalf("status %q, calls %q", got, e.gh.Calls())
+		}
+		e.press(":", "r", "tab", "space", "c", "l", "tab", "enter")
+		if got := e.m.Status().Message(); !strings.HasPrefix(got, "usage: :review") {
+			t.Fatal(got)
+		}
+		e.press(":", "r", "tab", "space", "c", "l", "tab", "space", "q", "tab", "enter")
+		if got := e.m.commandHistory; !slices.Equal(got, []string{"cl", "review claude", "review claude quick"}) {
+			t.Fatal(got)
+		}
+	})
+	t.Run("navigation resets cycling and keeps previews out of text", func(t *testing.T) {
+		e := newActionModel(t, openPR())
+		e.runLine("review c")
+		e.press(":", "r")
+		checkKey(t, e, "tab", "review")
+		checkKey(t, e, "up", "review c")
+		checkKey(t, e, "tab", "review claude")
+		checkKey(t, e, "tab", "review codex")
+		checkKey(t, e, "down", "review")
+		checkKey(t, e, "tab", "review")
+		checkKey(t, e, "up", "review c")
+		checkKey(t, e, "down", "review")
+	})
 	t.Run("ignored submissions", func(t *testing.T) {
 		e := newActionModel(t, openPR())
 		e.runLine("")
