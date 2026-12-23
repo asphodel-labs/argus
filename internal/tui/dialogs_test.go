@@ -1207,3 +1207,34 @@ func checkSubmitHint(t *testing.T, view string) {
 		t.Fatalf("missing submission shortcuts in %s", view)
 	}
 }
+
+func TestTextDialogFooterWrap(t *testing.T) {
+	check := func(view string, width int) {
+		t.Helper()
+		view = ansi.Strip(view)
+		for _, line := range strings.Split(view, "\n") {
+			if ansi.StringWidth(line) > width {
+				t.Fatalf("line exceeds %d columns: %q", width, line)
+			}
+		}
+		checkSubmitHint(t, view)
+		help := strings.Join(strings.Fields(strings.ReplaceAll(view, "│", "")), " ")
+		if !strings.HasSuffix(help, "[esc] cancel") {
+			t.Fatalf("missing cancellation hint in %q", view)
+		}
+	}
+	for _, width := range []int{72, 40} {
+		for _, d := range []*textDialog{{}, {optional: true}, {fromEditor: true, edited: "reply"}} {
+			check(d.View(width), width)
+		}
+	}
+
+	pr := actionPR()
+	pane := detailPane{
+		styles:  testStyles(t),
+		compose: &composeBox{d: &textDialog{}, prID: pr.ID, key: "T1"},
+	}
+	b := detailBuilder{d: &pane, width: 40}
+	b.composer(pr, "T1")
+	check(strings.Join(b.lines, "\n"), b.width)
+}

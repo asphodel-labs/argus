@@ -188,17 +188,18 @@ func (d *textDialog) footer(width int) []string {
 	if d.err != nil {
 		lines = append(lines, ansi.Wrap("Error: "+firstLine(d.err.Error()), width, ""))
 	}
+	var help string
 	switch {
 	case d.sending:
-		lines = append(lines, "Sending…")
+		help = "Sending…"
 	case d.fromEditor:
-		lines = append(lines, "[ctrl+s] or [cmd+enter] send  [ctrl+e] edit again  [esc] cancel")
+		help = "[ctrl+s] or [cmd+enter] send  [ctrl+e] edit again  [esc] cancel"
 	case d.optional:
-		lines = append(lines, "[ctrl+s] or [cmd+enter] send (text is optional)  [ctrl+e] editor  [esc] cancel")
+		help = "[ctrl+s] or [cmd+enter] send (text is optional)  [ctrl+e] editor  [esc] cancel"
 	default:
-		lines = append(lines, "[ctrl+s] or [cmd+enter] send  [enter] new line  [ctrl+e] editor  [esc] cancel")
+		help = "[ctrl+s] or [cmd+enter] send  [enter] new line  [ctrl+e] editor  [esc] cancel"
 	}
-	return lines
+	return append(lines, ansi.Wrap(help, width, ""))
 }
 
 // mergeLabel returns the words of a merge method.
