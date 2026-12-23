@@ -595,13 +595,25 @@ The PR author controls the files of the worktree. So argus runs each git command
 - argus trusts a mise config file of the worktree (`mise.toml`, `mise.*.toml`, `.tool-versions`) only if the PR does not change it. argus compares the file with the merge base of the base branch and the PR head. It removes the trust from a changed file. argus skips this step if mise is not installed.
 - claude loads only your user settings and starts no MCP server, so the `.claude/settings.json` and `.mcp.json` of the PR do not apply. The `CLAUDE.md` and the `.claude/commands` of the PR still reach claude.
 
-`argus pr [-mode <mode>] <url>` does the same launch from a shell or a script, for example a chat hook:
+`argus pr [-agent claude|pi|codex] [-mode <mode>] <url>` opens a review from a shell or script.
+
+- The default is `-agent claude`. Use `-agent pi` or `-agent codex` to start Pi or Codex interactively with a plain-language request to review the PR URL. Install the selected executable on your PATH. Pi and Codex receive only the prompt.
 
 - The link must be `https://github.com/<owner>/<repo>/pull/<n>`. argus refuses any other text.
-- `-mode` adds the review mode to the prompt, for example `-mode interactive` sends `/pr <url> interactive`. Without `-mode`, `/pr` asks.
+- `-mode` adds the review mode to the prompt, for example `-mode interactive` sends `/pr <url> interactive`. Without `-mode`, `/pr` asks. For Pi and Codex, the prompt requests the specified mode or leaves it out. Use only letters, digits, underscores and hyphens for the mode.
 - The command does not need to run in agterm. The new session does not take the focus.
 - If a session for the PR is open already, the command prints a message and exits with code 0.
 - If the repository has no clone, the command stops with an error. Open argus and press `p` to clone it.
+
+The built-in `p` always uses Claude. To bind Shift+P to Pi for the selected PR, add this [custom command](#custom-commands) to your config. Replace `pi` with `codex` to use Codex instead.
+
+```toml
+[[commands]]
+name = "review-pi"
+key = "P"
+mode = "background"
+run = "argus pr -agent pi {{.URL}}"
+```
 
 At the start, and then at each `refresh_interval`, argus removes each `argus-pr-*` worktree that has a clean tree and a merged or closed PR. argus never removes a worktree with changes. It also keeps a worktree that is the work directory of an open agterm session, so a review session stays usable if the author merges the PR during the review.
 

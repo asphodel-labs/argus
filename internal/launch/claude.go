@@ -1,4 +1,4 @@
-// Package launch starts a Claude session for a PR in a new agterm session.
+// Package launch starts a review session for a PR in a new agterm session.
 package launch
 
 import (
@@ -30,7 +30,7 @@ var ErrNoAgterm = errors.New("the Claude launch requires agterm")
 // work directory of an open agterm session.
 var ErrSessionOpen = errors.New("a session for the PR is open already")
 
-// Claude starts `claude '/pr <url>'` through the login shell of the user
+// Claude starts a review agent through the user's login shell
 // in the PR worktree in a new agterm session.
 type Claude struct {
 	// Worktrees prepares the PR worktree.
@@ -42,12 +42,13 @@ type Claude struct {
 	SessionID string
 	// Agtermctl is the agtermctl command. It is "agtermctl" when empty.
 	Agtermctl string
-	// Bin is the claude command. main gives an absolute path. It is
-	// "claude" when empty.
+	// Agent selects claude (the default), pi or codex.
+	Agent string
+	// Bin overrides the executable path for Agent.
 	Bin string
 	// Getenv reads an environment variable. It is os.Getenv when nil.
 	Getenv func(key string) string
-	// Mode is the /pr review mode, for example "interactive". Empty means
+	// Mode is the review mode, for example "interactive". Empty means
 	// that /pr asks for the mode.
 	Mode string
 	// Background is true for a launch from a process outside agterm, for
@@ -69,26 +70,38 @@ func (c *Claude) Shell() string {
 	return DefaultShell
 }
 
-// InnerCommand returns the command that the login shell runs: the claude
-// binary, its flags, and the "/pr <url> [mode]" prompt, each in single
-// quotes. The command has only single-quoted words, so fish and POSIX sh
-// read it the same way.
+// InnerCommand quotes each argument for fish and POSIX shells.
 //
-// The PR author controls the files of the worktree. --setting-sources user
-// skips the project and local settings of the worktree.
+// Claude uses these settings because the PR author controls the worktree.
+// --setting-sources user skips the project and local settings of the worktree.
 // --strict-mcp-config without --mcp-config starts no MCP server, so the
 // .mcp.json of the PR does not apply. The CLAUDE.md and the
 // .claude/commands of the PR still reach claude.
 func (c *Claude) InnerCommand(pr model.PR) string {
+	agent := c.Agent
+	if agent == "" {
+		agent = "claude"
+	}
 	bin := c.Bin
 	if bin == "" {
-		bin = "claude"
+		bin = agent
 	}
-	prompt := "/pr " + pr.URL
-	if c.Mode != "" {
-		prompt += " " + c.Mode
+	words := []string{bin}
+	var prompt string
+	switch agent {
+	case "pi", "codex":
+		prompt = "Review the pull request at " + pr.URL
+		if c.Mode != "" {
+			prompt += " using review mode " + c.Mode
+		}
+	default:
+		words = append(words, "--setting-sources", "user", "--strict-mcp-config")
+		prompt = "/pr " + pr.URL
+		if c.Mode != "" {
+			prompt += " " + c.Mode
+		}
 	}
-	words := []string{bin, "--setting-sources", "user", "--strict-mcp-config", prompt}
+	words = append(words, prompt)
 	for i, w := range words {
 		words[i] = execx.ShellQuote(w)
 	}
@@ -98,13 +111,13 @@ func (c *Claude) InnerCommand(pr model.PR) string {
 // ClaudeCommand returns the --command value: `<shell> -lc '<inner>'`.
 // agterm splits the value into arguments with no shell and respects the
 // quotes. The new session has the PATH of the agterm app, so the login
-// shell gives Claude the full PATH of the user (gh, git, Homebrew).
+// shell gives the agent the full PATH of the user (gh, git, Homebrew).
 func (c *Claude) ClaudeCommand(pr model.PR) string {
 	return execx.ShellQuote(c.Shell()) + " -lc " + execx.ShellQuote(c.InnerCommand(pr))
 }
 
 // Command returns the agtermctl command and its arguments that make the
-// Claude session for the PR in the worktree.
+// review session for the PR in the worktree.
 func (c *Claude) Command(pr model.PR, wt review.Worktree) (name string, args []string) {
 	name = c.Agtermctl
 	if name == "" {
@@ -120,7 +133,7 @@ func (c *Claude) Command(pr model.PR, wt review.Worktree) (name string, args []s
 		"--command", c.ClaudeCommand(pr))
 }
 
-// Launch sets up the PR worktree and starts Claude in a new agterm
+// Launch sets up the PR worktree and starts the agent in a new agterm
 // session. pr must be a PR detail with the head SHA and the base branch.
 // Launch returns the worktree, so that the caller can show Worktree.Dirty
 // and Worktree.ExcludeErr. Launch returns ErrNoAgterm outside agterm, a
