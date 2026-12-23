@@ -56,6 +56,10 @@ type commandLineMsg struct {
 type commandLine struct {
 	names []string
 	text  []rune
+
+	history []string
+	pos     int // len(history) is the current input
+	draft   []rune
 }
 
 // newCommandLine returns the command line with the command names of the
@@ -69,7 +73,7 @@ func (m *Model) newCommandLine() *commandLine {
 	if !slices.Contains(names, "review") {
 		names = append(names, "review")
 	}
-	return &commandLine{names: names}
+	return &commandLine{names: names, history: m.commandHistory, pos: len(m.commandHistory)}
 }
 
 // Update handles every key but esc and ctrl+c, so that each letter types
@@ -81,6 +85,23 @@ func (c *commandLine) Update(msg tea.KeyPressMsg) (Dialog, tea.Cmd, bool) {
 	case "enter":
 		name := strings.TrimSpace(string(c.text))
 		return c, func() tea.Msg { return commandLineMsg{d: c, name: name} }, true
+	case "up":
+		if c.pos > 0 {
+			if c.pos == len(c.history) {
+				c.draft = c.text
+			}
+			c.pos--
+			c.text = []rune(c.history[c.pos])
+		}
+	case "down":
+		if c.pos < len(c.history) {
+			c.pos++
+			if c.pos == len(c.history) {
+				c.text = c.draft
+			} else {
+				c.text = []rune(c.history[c.pos])
+			}
+		}
 	case "tab":
 		c.complete()
 	case "backspace":
@@ -146,6 +167,9 @@ func (m *Model) handleCommandLine(msg commandLineMsg) tea.Cmd {
 	m.dialogs = slices.Delete(m.dialogs, i, i+1)
 	if msg.name == "" {
 		return nil
+	}
+	if n := len(m.commandHistory); n == 0 || m.commandHistory[n-1] != msg.name {
+		m.commandHistory = append(m.commandHistory, msg.name)
 	}
 	for _, c := range m.lineCommands() {
 		if c.name == msg.name {

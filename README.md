@@ -417,6 +417,11 @@ An error shows in the dialog, and the runs stay. Outside agterm, `L` shows "log 
 
 `:` opens the command line in place of the status bar. The line shows the command names that start with the text.
 `tab` completes the name, `enter` runs the command, and `esc` closes the line.
+
+`Up` recalls commands from this session, newest first. `Down` moves toward newer commands
+until you reach the newest entry. Press `Down` once more to restore the exact text you had before the first `Up`.
+You can edit a recalled command before pressing `Enter` to run it. History clears when Argus exits.
+
 A command other than `:q` and `:queue` acts on the PR in the detail pane. The PR detail must be loaded.
 
 | Command | Action |
