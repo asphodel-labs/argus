@@ -3,9 +3,11 @@ name = "cm/difffold-01"
 author = "CM"
 created = "2026-12-23T07:23:59Z"
 base = "b1fc5c175d486d902b3a926110b1e9b836b5079c"
-status = "open"
-head = "b1fc5c175d486d902b3a926110b1e9b836b5079c"
+status = "merged"
+head = "afaff404482886da732a38ebf2abe1a924907019"
 ready_head = "afaff404482886da732a38ebf2abe1a924907019"
+merged_as = "a9e9cb8505464b78d12198582973df1cb3bf8fb4"
+merged_by = "CM <cm@localhost>"
 external_id = "difffold#01"
 
 [[revisions]]
