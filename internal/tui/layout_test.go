@@ -34,6 +34,9 @@ func layoutEvent(en, ru rune, russian, physical bool) tea.KeyPressMsg {
 }
 
 func TestLayoutNavigation(t *testing.T) {
+	t.Run("LeaderModifiers", testLayoutLeaderModifiers)
+	t.Run("Period", testLayoutPeriod)
+
 	for _, tc := range []struct {
 		name              string
 		russian, physical bool
@@ -204,6 +207,8 @@ func TestLayoutNavigation(t *testing.T) {
 }
 
 func TestLayoutTextInput(t *testing.T) {
+	t.Run("ComposeQuit", testLayoutComposeQuit)
+
 	for _, name := range []string{"reply", "search", "command"} {
 		t.Run(name, func(t *testing.T) {
 			env := newActionModel(t, actionPR())
@@ -229,5 +234,79 @@ func TestLayoutTextInput(t *testing.T) {
 				t.Fatalf("edited text %q", got)
 			}
 		})
+	}
+}
+
+func testLayoutLeaderModifiers(t *testing.T) {
+	for _, shift := range []rune{tea.KeyLeftShift, tea.KeyRightShift} {
+		env := newActionModel(t, actionPR())
+		env.press("space")
+		env.send(tea.KeyPressMsg{Code: shift, Mod: tea.ModShift})
+		env.send(tea.KeyPressMsg{Code: 'u', BaseCode: 'u', Mod: tea.ModShift, Text: "U"})
+		if _, ok := env.m.topDialog().(*updateDialog); !ok {
+			t.Fatalf("shift %d opened %T", shift, env.m.topDialog())
+		}
+	}
+	km, err := keymap.Parse("layout", []byte("[normal]\n\"g<C-d>\" = \"help\""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := mustNew(t, Options{Styles: testStyles(t)})
+	m.keys = keymap.NewEngine(km)
+	m.Update(key("g"))
+	m.Update(tea.KeyPressMsg{Code: tea.KeyRightCtrl, Mod: tea.ModCtrl})
+	m.Update(key("ctrl+d"))
+	if !m.help {
+		t.Fatal("configured sequence lost its prefix")
+	}
+}
+
+func testLayoutPeriod(t *testing.T) {
+	for _, seq := range []string{".", ".x", "g."} {
+		km, err := keymap.Parse("layout", []byte(`[normal]
+"`+seq+`" = "down"`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys := keymap.NewEngine(km)
+		var got keymap.Result
+		for _, ch := range seq {
+			got = feedNavigation(&keys, key(string(ch)))
+		}
+		if got.Action != keymap.ActDown {
+			t.Errorf("%s got %+v", seq, got)
+		}
+		if got := feedNavigation(&keys, layoutEvent('/', '.', true, true)); got.Action != keymap.ActFind {
+			t.Errorf("physical slash got %+v", got)
+		}
+	}
+}
+
+func testLayoutComposeQuit(t *testing.T) {
+	env := newActionModel(t, actionPR())
+	env.press("l", "J", "r")
+	m := env.m
+	translated := tea.KeyPressMsg{Code: 'с', BaseCode: 'c', Mod: tea.ModCtrl}
+	for _, draft := range []string{"", "я"} {
+		if draft != "" {
+			env.press(draft)
+		}
+		if _, cmd := m.Update(translated); cmd != nil || m.Dialogs() != 0 || !m.composeActive() || m.detail.compose.d.value() != draft {
+			t.Fatalf("translated Ctrl+C affected reply %q", draft)
+		}
+	}
+	m.Update(key("ctrl+c"))
+	if _, ok := m.topDialog().(*confirmQuitDialog); !ok {
+		t.Fatal("literal Ctrl+C should confirm quit")
+	}
+	if _, cmd := m.Update(translated); cmd != nil || m.Dialogs() != 1 {
+		t.Fatal("translated Ctrl+C confirmed quit")
+	}
+	_, cmd := m.Update(key("ctrl+c"))
+	if cmd == nil {
+		t.Fatal("missing quit command")
+	}
+	if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Fatal("literal Ctrl+C did not quit")
 	}
 }

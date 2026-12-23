@@ -343,6 +343,12 @@ func (e *Engine) navigationBinding(key string) bool {
 	return false
 }
 
+// HasBinding reports whether key completes or extends the current sequence.
+func (e *Engine) HasBinding(key string) bool {
+	got, _ := e.km.lookup(append(slices.Clip(e.pending), key))
+	return got != matchNone
+}
+
 // FeedLayout gives navigation priority to the physical key. Once a
 // prefix was translated, even a literal suffix may only finish a motion.
 func (e *Engine) FeedLayout(literal, physical string) Result {
