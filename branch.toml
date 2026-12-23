@@ -3,9 +3,11 @@ name = "cm/diffwrap-01"
 author = "CM"
 created = "2026-12-23T21:44:22Z"
 base = "1dd3c8e658a6ff780fef0c498df711aa7dd0001e"
-status = "open"
-head = "1dd3c8e658a6ff780fef0c498df711aa7dd0001e"
+status = "merged"
+head = "6d2662b3436d41db6769b12c4b4635d43236e672"
 ready_head = "6d2662b3436d41db6769b12c4b4635d43236e672"
+merged_as = "1c0f32391c3bb369f70b42a2f0dcdd576859a32c"
+merged_by = "CM <cm@localhost>"
 external_id = "diffwrap#01"
 
 [[revisions]]
