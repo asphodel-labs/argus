@@ -191,6 +191,14 @@ func parsePR(args []string, output io.Writer) (*prOptions, error) {
 	fs.Usage = func() {
 		_, _ = fmt.Fprintln(fs.Output(), "usage: argus [-config <path>] pr [-agent claude|pi|codex] [-mode <mode>] <url>")
 		fs.PrintDefaults()
+		_, _ = fmt.Fprintln(fs.Output(), `
+To review the selected PR with Pi using Shift+P, add this to your config:
+
+[[commands]]
+name = "review-pi"
+key = "P"
+mode = "background"
+run = "argus pr -agent pi {{.URL}}"`)
 	}
 	agent := fs.String("agent", "claude", "review agent (claude, pi or codex)")
 	mode := fs.String("mode", "", "review mode (one word). If omitted, Claude's /pr asks and Pi and Codex receive no mode")

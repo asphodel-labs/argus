@@ -143,7 +143,15 @@ func TestPRAgent(t *testing.T) {
 	if _, err := parsePR([]string{"-h"}, &help); err != flag.ErrHelp {
 		t.Fatal(err)
 	}
-	for _, part := range []string{"[-agent claude|pi|codex]", "[-mode <mode>] <url>", `default "claude"`, "/pr asks"} {
+	const example = `[[commands]]
+name = "review-pi"
+key = "P"
+mode = "background"
+run = "argus pr -agent pi {{.URL}}"`
+	for _, part := range []string{
+		"[-agent claude|pi|codex]", "[-mode <mode>] <url>", `default "claude"`,
+		"/pr asks", "Pi and Codex receive no mode", "Shift+P", example,
+	} {
 		if !strings.Contains(help.String(), part) {
 			t.Errorf("missing %q in %s", part, help.String())
 		}

@@ -601,9 +601,8 @@ The PR author controls the files of the worktree. So argus runs each git command
 `argus pr [-agent claude|pi|codex] [-mode <mode>] <url>` opens a review from a shell or script.
 
 - The default is `-agent claude`. Use `-agent pi` or `-agent codex` to start Pi or Codex interactively with a plain-language request to review the PR URL. Install the selected executable on your PATH. Pi and Codex receive only the prompt.
-
 - The link must be `https://github.com/<owner>/<repo>/pull/<n>`. argus refuses any other text.
-- `-mode` adds the review mode to the prompt, for example `-mode interactive` sends `/pr <url> interactive`. Without `-mode`, `/pr` asks. For Pi and Codex, the prompt requests the specified mode or leaves it out. Use only letters, digits, underscores and hyphens for the mode.
+- `-mode` adds the review mode to the prompt. For example, `-mode interactive` sends Claude `/pr <url> interactive` or asks Pi or Codex for an interactive review. Without `-mode`, Claude's `/pr` asks for a mode and Pi and Codex receive no mode. Use only letters, digits, underscores and hyphens for the mode.
 - The command does not need to run in agterm. The new session does not take the focus.
 - If a session for the PR is open already, the command prints a message and exits with code 0.
 - If the repository has no clone, the command stops with an error. Open argus and press `p` to clone it.
