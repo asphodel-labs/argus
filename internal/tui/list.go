@@ -606,7 +606,7 @@ func (l *listPane) renderPR(r listRow, width int, st Styles) string {
 		left += st.Muted.Render(fmt.Sprintf("[%d/%d]", s.Position, s.Size)) + " "
 	}
 	if r.pr.FollowUp {
-		left += st.Message.Render("Follow-up needed") + " "
+		left += st.Message.Render("🔁") + " "
 	}
 	left += r.pr.Title
 	right := st.Muted.Render(r.pr.Author.Login + " " + age(l.now().Sub(r.pr.UpdatedAt)))
