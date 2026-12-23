@@ -90,7 +90,7 @@ func (r Repo) FullName() string {
 // merge fields.
 type PR struct {
 	FollowUp        bool
-	FollowUpOnly    bool // No independent request or assignment in the last search.
+	FollowUpOnly    bool // No independent request or assignment at the last membership check.
 	FollowUpChecked bool // Summary includes viewer review history.
 	ChangeTotals    *ChangeTotals
 	ID              string
