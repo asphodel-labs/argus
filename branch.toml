@@ -3,9 +3,11 @@ name = "cm/cmdtab-01"
 author = "CM"
 created = "2026-12-23T22:58:40Z"
 base = "36b75363ce3b06549f5a8ac2e7f74536387bd561"
-status = "open"
+status = "merged"
 head = "bb8a0c19110d7c77b24d6a0da5c3c54015b244a6"
 ready_head = "bb8a0c19110d7c77b24d6a0da5c3c54015b244a6"
+merged_as = "3368ac6becd78edebcec9943101488af8feb1f17"
+merged_by = "CM <cm@localhost>"
 external_id = "cmdtab#01"
 
 [[revisions]]
