@@ -3,9 +3,11 @@ name = "cm/reviewtoast-01"
 author = "CM"
 created = "2026-12-23T08:45:17Z"
 base = "b56f35d050582fd2742e37cbbe2c1b87faff57b0"
-status = "open"
-head = "b56f35d050582fd2742e37cbbe2c1b87faff57b0"
+status = "merged"
+head = "8118629bf60399e31b31a7867901c91021a6867e"
 ready_head = "92e9c8b66c9e457fa7b1203c22137495ae21fd11"
+merged_as = "e57d614a46c911b92808b1611efd13d96e843204"
+merged_by = "CM <cm@localhost>"
 external_id = "reviewtoast#01"
 
 [[revisions]]
