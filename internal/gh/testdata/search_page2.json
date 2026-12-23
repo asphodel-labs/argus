@@ -16,6 +16,7 @@
           "createdAt": "2026-11-01T09:00:00Z",
           "updatedAt": "2026-11-02T09:00:00Z",
           "headRefOid": "cccccccccccccccccccccccccccccccccccccccc",
+          "baseRefOid": "base",
           "baseRefName": "main",
           "repository": {"name": "tools", "owner": {"login": "dave"}},
           "author": null,

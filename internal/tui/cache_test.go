@@ -48,6 +48,10 @@ func TestPRCacheRestart(t *testing.T) {
 	poll(m, detailSnapshot(pr))
 	press(m, "j", "j")
 	run(m, m.loadFile(0))
+	poll(m, refreshedSnapshot(30*time.Second, pr))
+	if g.verified != 0 || m.detail.cache["A"].verification != nil {
+		t.Fatal("live detail scheduled for saved checks verification")
+	}
 	w.Close()
 	if len(g.calls) != 1 || base.callCount() != 1 {
 		t.Fatal("missing initial calls")
@@ -74,7 +78,7 @@ func TestPRCacheRestart(t *testing.T) {
 	run(m, m.update(pollerMsg{Err: errors.New("offline")}))
 	after, _ := os.ReadFile(path)
 	status := m.status.Render(140, m.styles)
-	if !bytes.Equal(before, after) || !strings.Contains(status, "Saved "+listNow.Local().Format("15:04")) || !strings.Contains(status, "offline") {
+	if !bytes.Equal(before, after) || !strings.Contains(status, "Saved "+opts.Saved.Snapshot.RefreshedAt.Local().Format("15:04")) || !strings.Contains(status, "offline") {
 		t.Fatal(status)
 	}
 	g.err = errors.New("CI unavailable")
@@ -89,6 +93,15 @@ func TestPRCacheRestart(t *testing.T) {
 	if !strings.Contains(detailText(m), "new") || strings.Contains(detailText(m), "Stale checks") {
 		t.Fatal(detailText(m))
 	}
+	poll(m, refreshedSnapshot(150*time.Second, pr))
+	if g.verified != 2 || m.detail.cache["A"].verification != nil {
+		t.Fatal("verified checks became stale again")
+	}
+	opts.Cache.Close()
+	opts.Cache, opts.Saved = state.OpenPRCache(dir, key)
+	m = mustNew(t, opts)
+	m.Update(tea.WindowSizeMsg{Width: 140, Height: 12})
+	press(m, "j", "j", "enter", "l", "l")
 	pr.Rollup = model.CheckSuccess
 	g.roll = pr.Rollup
 	g.checks = nil
@@ -209,5 +222,49 @@ func TestPRCacheMissingAndRemoved(t *testing.T) {
 	run(m, pending)
 	if len(m.detail.cache) != 1 || m.detail.cache["A"].pr.ID != "A" || len(m.detail.running) != 0 {
 		t.Fatal("removed result accepted")
+	}
+}
+
+func TestPRCacheSavedLoads(t *testing.T) {
+	dir := t.TempDir()
+	key := state.CacheKey{Host: "github.com", Account: "me", User: "me"}
+	a, det := overviewFixture()
+	a.BaseSHA, a.HeadSHA, a.Rollup = "base", "head", model.CheckSuccess
+	det.prs["A"] = a
+	det.files[1][0].Patch = ""
+	b := testPR("B", "acme/api", 2, "Second", "bob")
+	b.BaseSHA, b.HeadSHA, b.Rollup = "old", "tip", model.CheckFailure
+	legacy := b
+	legacy.BaseSHA = ""
+	saved := &state.PRCache{Snapshot: detailSnapshot(a, legacy), Details: map[string]state.CachedDetail{
+		"B": {PR: b, Diffs: map[string]state.CachedDiff{"b.go": {Patch: "saved"}}},
+	}}
+	g := &cacheGitHub{onDemandDetailer: &onDemandDetailer{changesDetailer: det}}
+	w, _ := state.OpenPRCache(dir, key)
+	opts := Options{Detail: g, Cache: w, Saved: saved, Poller: newClosedPoller(), Styles: testStyles(t), Now: fixedNow}
+	m := mustNew(t, opts)
+	run(m, m.openPR(a))
+	run(m, m.loadFile(0))
+	run(m, m.update(pollerMsg{Err: errors.New("incomplete search results")}))
+	w.Close()
+	opts.Cache, opts.Saved = state.OpenPRCache(dir, key)
+	defer opts.Cache.Close()
+	if !m.status.Saved || m.status.Err == nil || opts.Saved == nil || len(opts.Saved.Snapshot.Sections[0].PRs) != 2 ||
+		opts.Saved.Details["A"].Diffs["file.go"].Patch == "" || opts.Saved.Details["B"].Diffs["b.go"].Patch != "saved" {
+		t.Fatal("pending refresh lost saved or newly loaded data")
+	}
+	m = mustNew(t, opts)
+	poll(m, refreshedSnapshot(time.Minute, a, b))
+	if det.callCount() != 1 || len(g.calls) != 1 || g.verified != 2 {
+		t.Fatalf("unexpected reuse calls: %v %v %d", det.calls, g.calls, g.verified)
+	}
+	old := m.detail.fileLoads["B"]
+	b.BaseSHA = "advanced"
+	det.prs["B"] = b
+	poll(m, refreshedSnapshot(2*time.Minute, a, b))
+	m.fileDiffLoaded(fileDiffMsg{id: "B", revision: old, path: "late"})
+	poll(m, refreshedSnapshot(3*time.Minute, a, b))
+	if det.callCount() != 2 || g.verified != 2 || m.detail.fileLoads["B"].base != b.BaseSHA || len(m.detail.fileLoads["B"].files) != 0 {
+		t.Fatal("base-only update retained obsolete patches or reverified live checks")
 	}
 }

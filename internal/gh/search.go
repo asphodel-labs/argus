@@ -43,6 +43,7 @@ var prSummaryFields = `id
         createdAt
         updatedAt
         headRefOid
+        baseRefOid
         baseRefName
         repository { name owner { login } }
         author { __typename login }
@@ -179,6 +180,7 @@ type prSummaryJSON struct {
 	ReviewDecision *string    `json:"reviewDecision"`
 	CreatedAt      time.Time  `json:"createdAt"`
 	UpdatedAt      time.Time  `json:"updatedAt"`
+	BaseRefOid     string     `json:"baseRefOid"`
 	HeadRefOid     string     `json:"headRefOid"`
 	BaseRefName    string     `json:"baseRefName"`
 	Author         *actorJSON `json:"author"`
@@ -245,6 +247,7 @@ func (p prSummaryJSON) pr() model.PR {
 		IsInMergeQueue: p.IsInMergeQueue,
 		Mergeable:      model.Mergeable(p.Mergeable),
 		HeadSHA:        p.HeadRefOid,
+		BaseSHA:        p.BaseRefOid,
 		BaseRef:        p.BaseRefName,
 		CreatedAt:      p.CreatedAt,
 		UpdatedAt:      p.UpdatedAt,
@@ -377,18 +380,33 @@ func (c *Client) SearchPRs(ctx context.Context, q string, first int) ([]model.PR
 // PageSize until the last page. RateLimit is the value after the last page.
 func (c *Client) SearchAll(ctx context.Context, q string) (SearchResult, error) {
 	var all SearchResult
+	seen := make(map[string]bool)
 	after := ""
 	for {
 		page, err := c.Search(ctx, q, PageSize, after)
 		if err != nil {
 			return SearchResult{}, err
 		}
+		// Validate each search before NeedsMyReview deduplicates the union
+		// and replaces the server's count.
+		for _, pr := range page.PRs {
+			if seen[pr.ID] {
+				return SearchResult{}, fmt.Errorf("incomplete search results for %q: repeated PR", q)
+			}
+			seen[pr.ID] = true
+		}
 		all.PRs = append(all.PRs, page.PRs...)
 		all.IssueCount = page.IssueCount
 		all.EndCursor = page.EndCursor
 		all.RateLimit = page.RateLimit
-		if !page.HasNextPage || page.EndCursor == "" {
+		if !page.HasNextPage {
+			if len(all.PRs) < all.IssueCount {
+				return SearchResult{}, fmt.Errorf("incomplete search results for %q: got %d of %d", q, len(all.PRs), all.IssueCount)
+			}
 			return all, nil
+		}
+		if page.EndCursor == "" || page.EndCursor == after || len(page.PRs) == 0 {
+			return SearchResult{}, fmt.Errorf("incomplete search results for %q: pagination stalled", q)
 		}
 		after = page.EndCursor
 	}

@@ -16,14 +16,18 @@ func (m *Model) restore(c *state.PRCache) {
 	m.status.Saved = true
 	m.status.LastRefresh = s.RefreshedAt
 	m.status.Queue = s.QueueLabel()
-	m.list.setSnapshot(s)
-	m.followCursor()
 	for _, sec := range s.Sections {
-		for _, pr := range sec.PRs {
+		for i, pr := range sec.PRs {
 			id := pr.ID
 			item, ok := c.Details[id]
 			if !ok || item.PR.ID != id {
 				continue
+			}
+			// Older search summaries lacked the base SHA. Recover it from
+			// the saved revision before comparing with the live list.
+			if pr.BaseSHA == "" {
+				pr.BaseSHA = item.PR.BaseSHA
+				sec.PRs[i].BaseSHA = pr.BaseSHA
 			}
 			if _, exists := m.detail.cache[id]; exists {
 				continue
@@ -40,10 +44,14 @@ func (m *Model) restore(c *state.PRCache) {
 			m.detail.fileLoads[id] = rev
 		}
 	}
+	m.list.setSnapshot(s)
+	m.followCursor()
 }
 
+// Until a full refresh succeeds, m.snapshot is still the restored list.
+// Detail and file loads can safely update that list's cache while offline.
 func (m *Model) saveCache() {
-	if m.cache == nil || m.snapshot == nil || m.status.Saved {
+	if m.cache == nil || m.snapshot == nil {
 		return
 	}
 	c := state.PRCache{Snapshot: m.snapshot, Details: make(map[string]state.CachedDetail)}
@@ -101,7 +109,7 @@ func (m *Model) verifyChecks() tea.Cmd {
 		for _, pr := range sec.PRs {
 			id := pr.ID
 			e, ok := m.detail.cache[id]
-			if !ok || seen[id] {
+			if !ok || e.verification == nil || seen[id] {
 				continue
 			}
 			seen[id] = true
