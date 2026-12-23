@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os/exec"
 	"slices"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -28,12 +29,17 @@ type claudeDoneMsg struct {
 	toastID int
 }
 
-var reviewAgentNames = map[string]string{"claude": "Claude", "pi": "Pi", "codex": "Codex"}
+var (
+	reviewAgents = []string{"claude", "pi", "codex"}
+	reviewModes  = []string{"full", "quick", "interactive"}
+
+	// Display labels for launch feedback.
+	reviewAgentNames = map[string]string{"claude": "Claude", "pi": "Pi", "codex": "Codex"}
+)
 
 func (m *Model) reviewCommand(args []string) tea.Cmd {
-	if len(args) != 2 || reviewAgentNames[args[0]] == "" ||
-		!slices.Contains([]string{"full", "quick", "interactive"}, args[1]) {
-		return m.status.SetMessage("usage: :review <claude|pi|codex> <full|quick|interactive>")
+	if len(args) != 2 || !slices.Contains(reviewAgents, args[0]) || !slices.Contains(reviewModes, args[1]) {
+		return m.status.SetMessage("usage: :review <" + strings.Join(reviewAgents, "|") + "> <" + strings.Join(reviewModes, "|") + ">")
 	}
 	if !m.detail.hasSel {
 		return m.status.SetMessage("move the cursor to a PR")
