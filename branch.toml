@@ -3,9 +3,11 @@ name = "cm/reviewcmd-01"
 author = "CM"
 created = "2026-12-23T21:34:39Z"
 base = "0925ace4bbf8e8aa30e4d41f9efd0f0f59bf2408"
-status = "open"
-head = "0925ace4bbf8e8aa30e4d41f9efd0f0f59bf2408"
+status = "merged"
+head = "aa4a322963e0814128f860a472fbfa156eb52ca2"
 ready_head = "aa4a322963e0814128f860a472fbfa156eb52ca2"
+merged_as = "c26f1b107371ae82c79de65b02acd824b3b96305"
+merged_by = "CM <cm@localhost>"
 external_id = "reviewcmd#01"
 
 [[revisions]]
