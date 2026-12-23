@@ -54,7 +54,7 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 		if pane == FocusList {
 			return m.clickList(row)
 		}
-		m.detail.click(row)
+		return m.clickDetail(row)
 	}
 	return nil
 }
@@ -86,20 +86,21 @@ func (m *Model) clickList(row int) tea.Cmd {
 	return nil
 }
 
-// click makes the clicked item current and folds or opens it. row is the
+// clickDetail makes the clicked item current and folds or opens it. row is the
 // content line under the tab bar. A click on a line that is not an item
 // header does nothing.
-func (d *detailPane) click(row int) {
+func (m *Model) clickDetail(row int) tea.Cmd {
+	d := &m.detail
 	if !d.hasSel || row < 0 || row >= d.height {
-		return
+		return nil
 	}
 	d.layout()
 	line := d.offset + row
 	for i, it := range d.items {
 		if line >= it.line && line < it.line+it.headerRows {
 			*d.itemCursor() = i
-			d.toggleFold()
-			return
+			return m.toggleFold()
 		}
 	}
+	return nil
 }

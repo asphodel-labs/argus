@@ -23,6 +23,7 @@ import (
 
 // Detailer loads the detail of one PR. gh.Client implements it.
 type Detailer interface {
+	PRFileDiff(context.Context, model.PR, model.ChangedFile) (string, bool, error)
 	PRFiles(context.Context, model.Repo, int) ([]model.ChangedFile, error)
 	PRDetail(ctx context.Context, owner, repo string, n int) (model.PR, error)
 }
@@ -37,6 +38,7 @@ type detailLoadedMsg struct {
 }
 
 type detailSummary struct {
+	base, head   string
 	updatedAt    time.Time
 	inMergeQueue bool
 }
@@ -52,6 +54,7 @@ type detailEntry struct {
 // detailItem is a foldable file or discussion block.
 type detailItem struct {
 	headerRows int
+	fallback   bool
 	key        string
 	kind       itemKind
 	// line is the index of the header line in the content lines.
@@ -110,6 +113,7 @@ type detailPane struct {
 	// Discussions and Overview have independent selections (-1 for none).
 	cur, fileCur int
 	fileFolds    map[fileKey]bool
+	fileLoads    map[string]*revisionLoads
 	// folds holds the fold state that the user set with za. Without an
 	// entry, discussion items start folded.
 	folds map[string]bool
@@ -140,7 +144,7 @@ func newDetailPane(me string, now func() time.Time, st Styles) detailPane {
 		me: me, now: now, styles: st,
 		cache: map[string]detailEntry{}, running: map[string]*detailSummary{}, errs: map[string]error{},
 		pending: map[string]model.PR{}, folds: map[string]bool{},
-		cur: -1, fileCur: -1, fileFolds: map[fileKey]bool{}, width: 20, height: 1, dirty: true,
+		cur: -1, fileCur: -1, fileFolds: map[fileKey]bool{}, fileLoads: map[string]*revisionLoads{}, width: 20, height: 1, dirty: true,
 	}
 }
 
@@ -214,11 +218,11 @@ func (m *Model) stepPR(dir int) tea.Cmd {
 }
 
 func summaryOf(pr model.PR) detailSummary {
-	return detailSummary{updatedAt: pr.UpdatedAt, inMergeQueue: pr.IsInMergeQueue}
+	return detailSummary{base: pr.BaseSHA, head: pr.HeadSHA, updatedAt: pr.UpdatedAt, inMergeQueue: pr.IsInMergeQueue}
 }
 
 func (s detailSummary) matches(pr model.PR) bool {
-	return s.updatedAt.Equal(pr.UpdatedAt) && s.inMergeQueue == pr.IsInMergeQueue
+	return s.base == pr.BaseSHA && s.head == pr.HeadSHA && s.updatedAt.Equal(pr.UpdatedAt) && s.inMergeQueue == pr.IsInMergeQueue
 }
 
 // A nil summary reserves the slot until a superseded call finishes.
@@ -281,6 +285,11 @@ func (m *Model) syncDetail() tea.Cmd {
 	for id := range d.errs {
 		if !seen[id] {
 			delete(d.errs, id)
+		}
+	}
+	for id := range d.fileLoads {
+		if !seen[id] {
+			delete(d.fileLoads, id)
 		}
 	}
 	for id := range d.cache {
@@ -370,6 +379,14 @@ func (m *Model) detailLoaded(msg detailLoadedMsg) tea.Cmd {
 		if msg.err != nil {
 			d.errs[msg.id] = msg.err
 		} else {
+			if loads := d.fileLoads[msg.id]; loads == nil || loads.base != msg.pr.BaseSHA || loads.head != msg.pr.HeadSHA {
+				d.fileLoads[msg.id] = &revisionLoads{base: msg.pr.BaseSHA, head: msg.pr.HeadSHA}
+				for k := range d.fileFolds {
+					if k.pr == msg.id {
+						delete(d.fileFolds, k)
+					}
+				}
+			}
 			d.cache[msg.id] = detailEntry{pr: msg.pr, at: msg.at, summary: *summary}
 		}
 		if d.sel.ID == msg.id {
@@ -438,8 +455,7 @@ func (m *Model) handleDetailAction(a keymap.Action) tea.Cmd {
 	case keymap.ActPageUp:
 		d.offset -= max(d.height, 1)
 	case keymap.ActToggleFold, keymap.ActSelect:
-		d.toggleFold()
-		return nil
+		return m.toggleFold()
 	case keymap.ActLoad:
 		if d.hasSel {
 			return m.openPR(d.sel)
@@ -553,17 +569,88 @@ func (d *detailPane) jumpItem(dir int) {
 	d.offset = d.items[*cursor].line
 }
 
+// A new base or head replaces this cache. Commands carry its pointer so
+// late responses cannot populate a newer revision of the same PR.
+type revisionLoads struct {
+	base, head string
+	files      map[string]fileDiffMsg
+}
+
+type fileDiffMsg struct {
+	id, path        string
+	revision        *revisionLoads
+	patch           string
+	binary, pending bool
+	err             error
+}
+
+func (m *Model) fileDiffLoaded(msg fileDiffMsg) {
+	d := &m.detail
+	if d.fileLoads[msg.id] != msg.revision {
+		return
+	}
+	msg.revision.files[msg.path] = msg
+	if d.sel.ID != msg.id || d.tab != tabOverview {
+		return
+	}
+	// Keep the current file at the same screen row if a load above it finishes.
+	i := d.fileCur
+	anchor := !d.dirty && i >= 0 && i < len(d.items) && d.items[i].line < d.offset+d.height && d.items[i].end > d.offset
+	d.dirty = true
+	if anchor {
+		row := d.items[i].line - d.offset
+		d.layout()
+		d.offset = d.items[i].line - row
+		d.clamp()
+	}
+}
+
+func (m *Model) loadFile(i int) tea.Cmd {
+	d := &m.detail
+	e, ok := d.entry()
+	if !ok || e.changes == nil {
+		return nil
+	}
+	f := e.changes.files[i]
+	if _, _, reason := checkPatch(f); f.Binary || reason == "" {
+		return nil
+	}
+	id := d.sel.ID
+	rev := d.fileLoads[id]
+	if rev.files == nil {
+		rev.files = make(map[string]fileDiffMsg)
+	}
+	if cached, ok := rev.files[f.Filename]; ok && cached.err == nil {
+		return nil
+	}
+	msg := fileDiffMsg{id: id, path: f.Filename, revision: rev, pending: true}
+	rev.files[f.Filename] = msg
+	ctx, det := m.ctx, m.detailer
+	return func() tea.Msg {
+		msg.patch, msg.binary, msg.err = det.PRFileDiff(ctx, e.pr, f)
+		msg.pending = false
+		return msg
+	}
+}
+
 // toggleFold folds or opens the current item. The header of the item stays
 // visible.
-func (d *detailPane) toggleFold() {
+func (m *Model) toggleFold() tea.Cmd {
+	d := &m.detail
+	var cmd tea.Cmd
 	cursor := d.itemCursor()
 	if *cursor < 0 || *cursor >= len(d.items) {
-		return
+		return nil
 	}
 	it := d.items[*cursor]
 	if it.kind == itemFile {
 		key := fileKey{d.sel.ID, it.key}
-		d.fileFolds[key] = !d.fileFolds[key]
+		folded, set := d.fileFolds[key]
+		opening := folded || !set && it.fallback
+		d.fileFolds[key] = !opening
+		if opening && it.fallback {
+			cmd = m.loadFile(*cursor)
+		}
 	} else {
 		d.folds[it.key] = !d.isFolded(it.key)
 	}
@@ -573,6 +660,7 @@ func (d *detailPane) toggleFold() {
 		d.offset = it.line
 	}
 	d.clamp()
+	return cmd
 }
 
 // isFolded returns the fold state of an item. Without a user choice, every
@@ -1197,13 +1285,66 @@ func (b *detailBuilder) changes(t model.ChangeTotals, result *filesLoadedMsg) {
 		b.wrap("Partial file list.", 0)
 	}
 	b.wrap(fmt.Sprintf("PR totals: files %s, additions %s, deletions %s", changeCount(t.ChangedFiles, ""), changeCount(t.Additions, ""), changeCount(t.Deletions, "")), 0)
-	for _, f := range files {
+	for i, f := range files {
+		key := fileKey{b.d.sel.ID, f.Filename}
+		folded, set := b.d.fileFolds[key]
+		folded = folded || !set
+		var load fileDiffMsg
+		if rev := b.d.fileLoads[key.pr]; rev != nil {
+			load = rev.files[key.path]
+		}
+		marker, arrow := " ", "▸"
+		if i == b.d.fileCur {
+			marker = "›"
+		}
+		if !folded {
+			arrow = "▾"
+		}
 		name := cleanDiffLine(f.Filename)
-		if f.Binary {
+		if f.Binary || load.binary {
 			name += " (binary)"
 		}
-		b.add(ansi.Hardwrap(name+"  "+changeCount(f.Additions, "+")+" "+changeCount(f.Deletions, "-"), b.width, true))
+		it := detailItem{kind: itemFile, key: f.Filename, line: len(b.lines), fallback: true}
+		b.add(ansi.Hardwrap(marker+arrow+" "+name+"  "+changeCount(f.Additions, "+")+" "+changeCount(f.Deletions, "-"), b.width, true))
+		it.headerRows = len(b.lines) - it.line
+		if !folded {
+			b.fileBody(f, load)
+		}
+		it.end = len(b.lines)
+		b.items = append(b.items, it)
 	}
+}
+
+func (b *detailBuilder) fileBody(f model.ChangedFile, load fileDiffMsg) {
+	patch := f.Patch
+	_, _, reason := checkPatch(f)
+	switch {
+	case f.Binary || load.binary:
+		b.wrap("Binary file. No text diff.", 0)
+		return
+	case reason == "": // Complete GitHub patch.
+	case load.pending:
+		b.wrap("Loading diff…", 0)
+		return
+	case load.err != nil:
+		b.wrap("Cannot load diff: "+cleanDiffLine(load.err.Error())+". Fold and reopen to retry.", 0)
+		return
+	case load.revision == nil:
+		b.wrap(reason+" Fold and reopen to load.", 0)
+		return
+	case load.patch == "":
+		b.wrap("No text changes.", 0)
+		return
+	default:
+		patch = load.patch
+	}
+	var lines []diffLine
+	for line := range strings.SplitSeq(strings.TrimSuffix(patch, "\n"), "\n") {
+		l := diffLine{text: cleanDiffLine(line), file: f.Filename}
+		l.rows = strings.Split(ansi.Hardwrap(l.text, b.width, true), "\n")
+		lines = append(lines, l)
+	}
+	b.add(renderDiff(lines, b.d.styles)...)
 }
 
 func cleanDiffLine(line string) string {
@@ -1226,15 +1367,9 @@ func (b *detailBuilder) diff(t model.ChangeTotals, files []model.ChangedFile) st
 	limit := 20 * b.d.height
 	var starts []int
 	for _, f := range files {
-		if f.Binary {
-			return "Binary patch unavailable."
-		}
-		if f.Patch == "" {
-			return "Patch unavailable."
-		}
-		a, d, ok := patchCounts(f.Patch)
-		if !ok || f.Truncated || countMismatch(f.Additions, a) || countMismatch(f.Deletions, d) {
-			return "Incomplete patch."
+		a, d, reason := checkPatch(f)
+		if reason != "" {
+			return reason
 		}
 		added += a
 		deleted += d
@@ -1315,6 +1450,20 @@ func hunkSize(count string) int {
 	}
 	n, _ := strconv.Atoi(count[1:])
 	return n
+}
+
+func checkPatch(f model.ChangedFile) (int, int, string) {
+	if f.Binary {
+		return 0, 0, "Binary patch unavailable."
+	}
+	if f.Patch == "" {
+		return 0, 0, "Patch unavailable."
+	}
+	a, d, ok := patchCounts(f.Patch)
+	if !ok || f.Truncated || countMismatch(f.Additions, a) || countMismatch(f.Deletions, d) {
+		return 0, 0, "Incomplete patch."
+	}
+	return a, d, ""
 }
 
 func patchCounts(patch string) (added, deleted int, valid bool) {

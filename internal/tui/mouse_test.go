@@ -204,7 +204,7 @@ func TestOverviewChangesWrappedHeader(t *testing.T) {
 	}
 	// Click the wrapped end of +++ after scrolling past the first header.
 	d.offset++
-	d.click(2)
+	m.clickDetail(2)
 	if d.offset != d.items[0].line || !d.fileFolds[fileKey{"A", "add.go"}] {
 		t.Fatal(d.offset, d.items)
 	}

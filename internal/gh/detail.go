@@ -51,7 +51,7 @@ var detailQuery = fmt.Sprintf(`query PRDetail($owner: String!, $repo: String!, $
       reviewDecision
       createdAt
       updatedAt
-      headRefOid
+      headRefOid baseRefOid
       headRefName
       baseRefName
       repository { name owner { login } }
@@ -242,6 +242,7 @@ func (c checkContextJSON) check() model.Check {
 type prDetailJSON struct {
 	model.ChangeTotals
 	prSummaryJSON
+	BaseSHA          string `json:"baseRefOid"`
 	Body             string `json:"body"`
 	HeadRefName      string `json:"headRefName"`
 	MergeStateStatus string `json:"mergeStateStatus"`
@@ -366,6 +367,7 @@ func (c *Client) PRDetail(ctx context.Context, owner, repo string, n int) (model
 	d := r.PullRequest
 	pr := d.pr()
 	pr.Body = d.Body
+	pr.BaseSHA = d.BaseSHA
 	totals := d.ChangeTotals
 	pr.ChangeTotals = &totals
 	pr.HeadRef = d.HeadRefName
