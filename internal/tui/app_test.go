@@ -877,8 +877,8 @@ func TestPaneMotions(t *testing.T) {
 		}
 		back := end - 1
 		if tab == tabDiscussions {
-			// Down selects the final visible comment. Up returns to its predecessor.
-			back = d.items[len(d.items)-2].line
+			// The preceding item's final line is still visible at the bottom of the page.
+			back = end
 		}
 		for _, step := range []struct {
 			k      string
@@ -888,6 +888,9 @@ func TestPaneMotions(t *testing.T) {
 			if d.offset != step.offset || m.list.cursor != 2 || d.sel.ID != a.ID || m.focus != FocusDetail || d.tab != tab {
 				t.Fatalf("tab %v %s offset %d want %d cursor %d", tab, step.k, d.offset, step.offset, m.list.cursor)
 			}
+		}
+		if tab == tabDiscussions && d.cur != len(d.items)-2 {
+			t.Fatalf("k selected item %d, want the penultimate item", d.cur)
 		}
 		press(m, "tab", "left", "l")
 		if d.offset != back || d.tab != tab || m.focus != FocusDetail {

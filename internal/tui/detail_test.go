@@ -2005,10 +2005,11 @@ func TestDetailItemNavigation(t *testing.T) {
 				check(0, off)
 			}
 			press(m, "j")
-			check(1, second.line+second.headerRows-d.height)
+			entryOffset := second.line + second.headerRows - d.height
+			check(1, entryOffset)
 			press(m, "up")
-			check(0, second.line-d.height)
-			for off := second.line - d.height - 1; off >= first.line; off-- {
+			check(0, entryOffset)
+			for off := entryOffset - 1; off >= first.line; off-- {
 				press(m, "k")
 				check(0, off)
 			}
@@ -2016,6 +2017,10 @@ func TestDetailItemNavigation(t *testing.T) {
 			check(0, first.line-1)
 			press(m, "j", "j", "J")
 			check(1, second.line)
+			// From the top of the second item the previous end is hidden.
+			press(m, "k")
+			check(0, first.end-d.height)
+			press(m, "J")
 			press(m, "down", "K")
 			check(0, first.line)
 		})

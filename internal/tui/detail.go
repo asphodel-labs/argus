@@ -522,7 +522,9 @@ func (d *detailPane) stepItem(dir int) {
 		d.selectItem(cur + 1)
 	case dir < 0 && it.line >= d.offset && cur > 0:
 		prev := d.items[cur-1]
-		d.offset = min(d.offset, max(prev.line, prev.end-d.height))
+		if prev.end <= d.offset {
+			d.offset = max(prev.line, prev.end-d.height)
+		}
 		d.selectItem(cur - 1)
 	default:
 		d.offset += dir
