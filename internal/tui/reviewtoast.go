@@ -19,17 +19,15 @@ type clearReviewToastMsg struct{ id int }
 
 // Capture the launch target now, but fit the command to the width at render time.
 type reviewConfirmation struct {
-	command string // Empty for the built-in review.
+	state   string
+	command string
 	number  int
 }
 
 func (c reviewConfirmation) text(width int) string {
-	const prefix = "✓ "
+	prefix := c.state + " "
 	ref := fmt.Sprintf("#%d", c.number)
-	label, suffix := "Review started", " · "+ref
-	if c.command != "" {
-		label, suffix = c.command, " done"+suffix
-	}
+	suffix := " · " + ref
 	available := width - lipgloss.Width(prefix+suffix)
 	if available < 1 {
 		if lipgloss.Width(prefix+ref) <= width {
@@ -37,13 +35,29 @@ func (c reviewConfirmation) text(width int) string {
 		}
 		return ansi.Truncate(ref, width, "…")
 	}
-	return prefix + ansi.Truncate(label, available, "…") + suffix
+	return prefix + ansi.Truncate(c.command, available, "…") + suffix
 }
 
-func (t *reviewToast) show(confirmation *reviewConfirmation) tea.Cmd {
-	t.confirmation = confirmation
+func (t *reviewToast) start(command string, number int) int {
 	t.id++
-	id := t.id
+	t.confirmation = &reviewConfirmation{state: "running", command: command, number: number}
+	return t.id
+}
+
+func (t *reviewToast) clear(id int) {
+	if id == t.id {
+		t.confirmation = nil
+	}
+}
+
+func (t *reviewToast) finish(id int, err error) tea.Cmd {
+	if id != t.id || t.confirmation == nil || t.confirmation.state != "running" {
+		return nil
+	}
+	t.confirmation.state = "done"
+	if err != nil {
+		t.confirmation.state = "failed"
+	}
 	return tea.Tick(MessageTimeout, func(time.Time) tea.Msg { return clearReviewToastMsg{id: id} })
 }
 

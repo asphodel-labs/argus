@@ -359,9 +359,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case clearMessageMsg:
 		m.status.clearMessage(msg.id)
 	case clearReviewToastMsg:
-		if msg.id == m.toast.id {
-			m.toast.confirmation = nil
-		}
+		m.toast.clear(msg.id)
 	case commandLineMsg:
 		return m.handleCommandLine(msg)
 	case finderPickMsg:

@@ -19,8 +19,8 @@ import (
 
 func TestReviewToast(t *testing.T) {
 	const (
-		claude = "✓ Review started · #7"
-		custom = "✓ inspect done · #7"
+		claude = "done Claude review · #7"
+		custom = "done inspect · #7"
 	)
 	inspect := customCommand("inspect", "P")
 	setup := func(t *testing.T) (*actionEnv, *fakeLauncher, *fakeCommander) {
@@ -33,20 +33,36 @@ func TestReviewToast(t *testing.T) {
 	noToast := func(t *testing.T, m *Model) {
 		t.Helper()
 		view := ansi.Strip(m.View().Content)
-		if m.toast.confirmation != nil || strings.Contains(view, "✓ Review started · #") || strings.Contains(view, " done · #") {
+		if m.toast.confirmation != nil || strings.Contains(view, " · #7") {
 			t.Fatalf("unexpected confirmation %+v", m.toast.confirmation)
 		}
 	}
+	assertBanner := func(t *testing.T, m *Model, want string) {
+		t.Helper()
+		if view := ansi.Strip(m.View().Content); !strings.Contains(view, want) {
+			t.Fatalf("want %q in view\n%s", want, view)
+		}
+	}
+	running := map[string]string{"p": "running Claude review · #7", "P": "running inspect · #7"}
 	// Hold the launch command across navigation. The p batch also
 	// contains the timer for the initial "claude: start" status.
 	start := func(t *testing.T, m *Model, k string) tea.Cmd {
 		t.Helper()
+		focus := m.Focus()
 		_, cmd := m.Update(key(k))
+		if m.Focus() != focus || m.Dialogs() != 0 {
+			t.Fatal("launch changed focus")
+		}
+
 		if cmd == nil {
 			t.Fatalf("%s returned no command", k)
 		}
 		if k == "p" {
-			return cmd().(tea.BatchMsg)[1]
+			batch := cmd().(tea.BatchMsg)
+			if len(batch) != 2 {
+				t.Fatalf("unexpected launch batch size %d", len(batch))
+			}
+			return batch[1]
 		}
 		return cmd
 	}
@@ -56,9 +72,10 @@ func TestReviewToast(t *testing.T) {
 			m := env.m
 			m.Update(tea.WindowSizeMsg{Width: 80, Height: 9})
 			run := start(t, m, tc.key)
+			assertBanner(t, m, running[tc.key])
 			env.press("/", "a")
 			dialog := m.topDialog()
-			noToast(t, m)
+			assertBanner(t, m, running[tc.key])
 			m.Update(run())
 			view := ansi.Strip(m.View().Content)
 			if !strings.Contains(view, tc.want) || !strings.Contains(view, "Find PR") || !strings.Contains(view, "/ a█") {
@@ -87,13 +104,13 @@ func TestReviewToast(t *testing.T) {
 			m.list.setSnapshot(detailSnapshot(first, second))
 			m.status.Filters = strings.Repeat("crowded ", 30)
 			run := start(t, m, tc.key)
-			noToast(t, m)
+			assertBanner(t, m, running[tc.key])
 			env.press("]")
 			if pr, _ := m.Opened(); pr.ID != second.ID {
 				t.Fatalf("navigation opened %s", pr.ID)
 			}
 			done := run()
-			noToast(t, m)
+			assertBanner(t, m, running[tc.key])
 			before := strings.Split(m.View().Content, "\n")
 			loads := env.det.callCount()
 			_, cmd := m.Update(done)
@@ -143,7 +160,7 @@ func TestReviewToast(t *testing.T) {
 	}
 
 	t.Run("long command in 40 columns", func(t *testing.T) {
-		command := customCommand("start-interactive-review", "P")
+		command := customCommand("start-interactive-review-session", "P")
 		env := newCommandModel(t, []config.Command{command}, &fakeCommander{})
 		m := env.m
 		first, _ := m.Selected()
@@ -154,13 +171,14 @@ func TestReviewToast(t *testing.T) {
 		m.Update(tea.WindowSizeMsg{Width: 40, Height: 16})
 		run := start(t, m, "P")
 		env.press("[")
+		assertBanner(t, m, "running start-interactive-re… · #123")
 		m.Update(run())
 		row := strings.Split(ansi.Strip(m.View().Content), "\n")[1]
-		if lipgloss.Width(row) != 40 || !strings.Contains(row, "✓ start-interactive-rev… done · #123") {
+		if lipgloss.Width(row) != 40 || !strings.Contains(row, "done start-interactive-revie… · #123") {
 			t.Fatalf("narrow confirmation %q", row)
 		}
 		m.Update(tea.WindowSizeMsg{Width: 80, Height: 16})
-		if !strings.Contains(ansi.Strip(m.View().Content), "✓ start-interactive-review done · #123") {
+		if !strings.Contains(ansi.Strip(m.View().Content), "done start-interactive-review-session · #123") {
 			t.Fatal("widening the terminal did not restore the full command")
 		}
 	})
@@ -237,14 +255,84 @@ func TestReviewToast(t *testing.T) {
 			l.err, c.err = tc.err, tc.err
 			_, cmd := env.m.Update(start(t, env.m, tc.key)())
 			if tc.err == missing {
+				noToast(t, env.m)
 				drive(env.m, cmd)
 				if _, ok := env.m.topDialog().(*cloneDialog); !ok {
 					t.Fatalf("expected clone prompt, got %T", env.m.topDialog())
 				}
-			} else if got := env.m.status.Message(); got != tc.status {
+				noToast(t, env.m)
+				return
+			}
+			if got := env.m.status.Message(); got != tc.status {
 				t.Fatalf("status %q, want %q", got, tc.status)
 			}
-			noToast(t, env.m)
+			assertBanner(t, env.m, strings.Replace(running[tc.key], "running", "failed", 1))
+		})
+	}
+
+	t.Run("failure timer", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			for _, k := range []string{"p", "P"} {
+				env, l, c := setup(t)
+				l.err, c.err = launch.ErrNoAgterm, errors.New("denied")
+				run := start(t, env.m, k)
+				time.Sleep(2 * MessageTimeout)
+				assertBanner(t, env.m, running[k])
+				since := time.Now()
+				_, cmd := env.m.Update(run())
+				for _, timer := range cmd().(tea.BatchMsg) {
+					if msg, ok := timer().(clearReviewToastMsg); ok {
+						if time.Since(since) != 4*time.Second {
+							t.Fatal("wrong failure timeout")
+						}
+						env.m.Update(msg)
+					}
+				}
+				noToast(t, env.m)
+			}
+		})
+	})
+
+	for _, k := range []string{"p", "P"} {
+		t.Run(k+" overlapping launches", func(t *testing.T) {
+			for _, err := range []error{nil, errors.New("late"), missing} {
+				env, l, c := setup(t)
+				m := env.m
+				l.err, c.err = err, err
+				old := start(t, m, k)()
+				id := m.toast.id
+				l.err, c.err = nil, nil
+				current := start(t, m, k)
+				if id == m.toast.id {
+					t.Fatal("reused launch ID")
+				}
+				_, late := m.Update(old)
+				if err == missing {
+					drive(m, late)
+				}
+				m.Update(clearReviewToastMsg{id: id})
+				assertBanner(t, m, running[k])
+				m.Update(current())
+				assertBanner(t, m, strings.Replace(running[k], "running", "done", 1))
+			}
+		})
+		t.Run(k+" guards", func(t *testing.T) {
+			for _, guard := range []struct {
+				prepare func(*Model)
+				want    string
+			}{
+				{func(m *Model) { m.detail.hasSel = false }, "move the cursor to a PR"},
+				{func(m *Model) { delete(m.detail.cache, m.detail.sel.ID) }, "the PR detail is not loaded yet"},
+				{func(m *Model) { m.launcher = nil; m.commander = nil }, map[string]string{"p": "Claude launch is not available", "P": "custom commands are not available"}[k]},
+			} {
+				env, _, _ := setup(t)
+				guard.prepare(env.m)
+				env.m.Update(key(k))
+				if got := env.m.status.Message(); got != guard.want {
+					t.Fatalf("got %q want %q", got, guard.want)
+				}
+				noToast(t, env.m)
+			}
 		})
 	}
 
