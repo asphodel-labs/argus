@@ -439,11 +439,6 @@ func (m *Model) detailLoaded(msg detailLoadedMsg) tea.Cmd {
 		} else {
 			if loads := d.fileLoads[msg.id]; loads == nil || loads.base != msg.pr.BaseSHA || loads.head != msg.pr.HeadSHA {
 				d.fileLoads[msg.id] = &revisionLoads{base: msg.pr.BaseSHA, head: msg.pr.HeadSHA}
-				for k := range d.fileFolds {
-					if k.pr == msg.id {
-						delete(d.fileFolds, k)
-					}
-				}
 			}
 			d.cache[msg.id] = detailEntry{pr: msg.pr, at: msg.at, summary: *summary}
 			m.saveCache()

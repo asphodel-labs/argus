@@ -213,3 +213,58 @@ func TestOverviewChangesWrappedHeader(t *testing.T) {
 		t.Fatal(d.offset, d.items)
 	}
 }
+
+func TestOverviewChangesMouseFoldAcrossRevisions(t *testing.T) {
+	m, det := overviewFilesModel(t)
+	d := &m.detail
+	x, _ := m.layout()
+	click(m, x+2, d.items[1].line-d.offset+2)
+	checkFold := func() {
+		t.Helper()
+		got := overviewLines(m)
+		if !strings.Contains(got, "▸ --- a/gone.go") || strings.Contains(got, "func gone") || !strings.Contains(got, "func added") {
+			t.Fatalf("expected only gone.go to be folded, got %s", got)
+		}
+	}
+	checkFold()
+	pr := det.prs["A"]
+	pr.HeadSHA = "new-head"
+	det.prs["A"] = pr
+	run(m, m.refreshDetail("A"))
+	checkFold()
+	pr.BaseSHA = "new-base"
+	det.prs["A"] = pr
+	run(m, m.refreshDetail("A"))
+	checkFold()
+}
+
+func TestOverviewChangesMouseOnDemand(t *testing.T) {
+	pr, base := overviewFixture()
+	pr.HeadSHA = "one"
+	base.prs["A"] = pr
+	base.files[1][0].Patch = ""
+	det := &onDemandDetailer{changesDetailer: base}
+	m := newDetailModel(t, det, fixedNow, detailSnapshot(pr))
+	run(m, m.openPR(pr))
+	d := &m.detail
+	d.layout()
+	x, _ := m.layout()
+	clickHeader := func() {
+		click(m, x+2, d.items[0].line-d.offset+2)
+	}
+	clickHeader()
+	if got := overviewLines(m); d.fileCur != 0 || !strings.Contains(got, "+A/one/file.go") {
+		t.Fatal(got)
+	}
+	clickHeader()
+	pr.HeadSHA = "two"
+	base.prs["A"] = pr
+	run(m, m.refreshDetail("A"))
+	if got := overviewLines(m); !strings.Contains(got, "▸ file.go") || len(det.calls) != 1 {
+		t.Fatal(got, det.calls)
+	}
+	clickHeader()
+	if got := overviewLines(m); !strings.Contains(got, "+A/two/file.go") || len(det.calls) != 2 {
+		t.Fatal(got, det.calls)
+	}
+}
