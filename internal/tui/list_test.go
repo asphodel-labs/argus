@@ -1030,11 +1030,14 @@ func TestFollowUpRow(t *testing.T) {
 	normal := render()
 	row.pr.FollowUp = true
 	due := render()
-	if !strings.Contains(due, "Follow-up needed") || !strings.Contains(due, row.status.Icon()) || lipgloss.Width(due) != 100 {
+	if !strings.Contains(due, "🔁 "+row.pr.Title) || strings.Contains(due, "Follow-up needed") {
+		t.Fatal(due)
+	}
+	if !strings.Contains(due, row.status.Icon()) || lipgloss.Width(due) != 100 {
 		t.Fatal(due)
 	}
 	row.pr.FollowUp = false
-	if render() != normal || strings.Contains(normal, "Follow-up needed") {
+	if render() != normal || strings.Contains(normal, "🔁") || strings.Contains(normal, "Follow-up needed") {
 		t.Fatal(normal)
 	}
 }
