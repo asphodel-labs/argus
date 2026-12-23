@@ -1,4 +1,0 @@
-[
-  {"filename":"new.go","previous_filename":"old.go","status":"renamed","additions":1,"deletions":1,"patch":"@@ -1,2 +1,2 @@\n context\n-old\n+new"},
-  {"filename":"asset","patch":"Binary files a/asset and b/asset differ","additions":0,"deletions":0}
-]

@@ -1,0 +1,10 @@
+Earlier commits can trigger a false follow-up
+
+Follow-up of followup#01 after its review in main (commit 3a6e55cd3990690acdb251d8e2bfce1ba81571ca).
+
+Criteria:
+1. Fixed: [high] internal/gh/followup.go:105 — The implementation treats any difference between the reviewed commit and the current head as activity after submission. A viewer can start a pending review on commit A, the author can push B, and the viewer can then submit that review against A. With no subsequent activity, the PR is immediately marked for follow-up. This also prevents that submitted review from clearing an existing marker. The reviewed revision alone does not establish when the head changed. Add coverage for a push before submission as well as a push afterward.
+2. Fixed: [medium] internal/poller/poller.go:693 — The poller always copies FollowUpOnly from the previous search. If a follow-up-only PR is subsequently assigned to the viewer and the viewer submits a review before the next section search, a single-PR refresh clears the marker and deletes the row despite the active assignment. The inverse leaves a stale row when independent membership has ended. Recheck current request and assignment membership when clearing a marker, and test membership changes between the section search and single-PR refresh.
+3. Fixed: criterion 2 not met: Exclude earlier activity, unrelated threads, other participants’ replies, pending reviews as triggers, approval, metadata changes, CI updates and viewer-authored PRs. Another reviewer’s later review must not hide the viewer’s review.
+4. Fixed: criterion 3 not met: The next submitted review clears the marker. A new comment review or change request resets the baseline for another cycle. Reconstruct the same result after restart.
+5. Fixed: criterion 4 not met: Merge by PR ID with existing requests and assignments. Verify one row and one count, retain independent membership after clearing, remove closed or merged PRs and preserve valid markers across single-PR refreshes.
