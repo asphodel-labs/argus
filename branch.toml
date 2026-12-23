@@ -3,9 +3,11 @@ name = "cm/pragent-02"
 author = "CM"
 created = "2026-12-23T21:40:06Z"
 base = "c26f1b107371ae82c79de65b02acd824b3b96305"
-status = "open"
-head = "c26f1b107371ae82c79de65b02acd824b3b96305"
+status = "merged"
+head = "505bd29962cec99963322d818fa1a74e01a8a4c1"
 ready_head = "505bd29962cec99963322d818fa1a74e01a8a4c1"
+merged_as = "bf8984dcdc6556ba539f79eb58d556426360e6c9"
+merged_by = "CM <cm@localhost>"
 external_id = "pragent#02"
 
 [[revisions]]
