@@ -22,12 +22,13 @@ func TestFollowUpSearch(t *testing.T) {
 			if !strings.Contains(req.Query, "submittedAt") || strings.Contains(req.Query, " body ") {
 				t.Fatalf("unexpected selection %s", req.Query)
 			}
-			if req.Variables["after"] == nil {
+			switch req.Variables["after"] {
+			case nil:
 				nodes = `{"id":"both",` + base + "," + commit + `},{"id":"quiet",` + base + `}`
 				page = `,"pageInfo":{"hasNextPage":true,"endCursor":"second"}`
-			} else if req.Variables["after"] == "second" {
+			case "second":
 				nodes = `{"id":"reply",` + base + "," + thread + `},{"id":"push",` + base + "," + commit + `}`
-			} else {
+			default:
 				t.Fatal(req.Variables)
 			}
 		case nil:
