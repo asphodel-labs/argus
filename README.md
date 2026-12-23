@@ -264,8 +264,8 @@ The tab stays when you open another PR. Entering detail preserves scroll. Switch
 |---|---|---|
 | `j`, `<Down>` | `down` | Scroll down one rendered line. |
 | `k`, `<Up>` | `up` | Scroll up one rendered line. |
-| `J` | `next_item` | Show the next thread, comment or review in focused Discussions. |
-| `K` | `prev_item` | Show the previous item in focused Discussions. |
+| `J` | `next_item` | Select the next file in Overview or the next item in Discussions. |
+| `K` | `prev_item` | Select the previous file in Overview or the previous item in Discussions. |
 | `gg`, `<Home>` | `top` | Scroll to the top. |
 | `G`, `<End>` | `bottom` | Scroll to the bottom. |
 | `<C-d>` | `half_page_down` | Scroll a half page down. |
@@ -274,8 +274,8 @@ The tab stays when you open another PR. Entering detail preserves scroll. Switch
 | `<PageUp>` | `page_up` | Scroll a page up. |
 | `}` | `next_section` | Move the list cursor to the next section. |
 | `{` | `prev_section` | Move the list cursor to the previous section. |
-| `za` | `toggle_fold` | Fold or open the current thread, comment, or review. |
-| `<Enter>` | `select` | Fold or open the current thread, comment, or review. |
+| `za` | `toggle_fold` | Fold or open the current file, thread, comment, or review. |
+| `<Enter>` | `select` | Fold or open the current file, thread, comment, or review. |
 | `<leader>l` | `load` | Load the detail of the shown PR if it is not loaded. |
 | `/` | `find` | Open the fuzzy finder. |
 | `n` | `find_next` | Move the list cursor to the next PR of the last finder query. |
@@ -307,6 +307,10 @@ With no PR in the detail pane, the actions show "move the cursor to a PR".
 | `<leader>C` | `ci_runs` | Show the CI runs of the default branch. The repo comes from the list cursor, not from the PR in the detail pane. See [Default-branch CI](#default-branch-ci). |
 
 The plain keys `U`, `R`, `@`, `f`, `F`, and `C` have no binding.
+
+In focused Overview, Changes starts with every file expanded. Press `J` to select the first file. The `›` marker follows the selection as you scroll. Press `za` or `Enter`, or click either the `---` or `+++` header, to switch between expanded (`▾`) and folded (`▸`). Both headers stay in the diff. Argus remembers folds by PR and file path for the session.
+
+The fully expanded diff, including wrapped headers, can fill up to 20 screens of detail content, excluding the tab bar. If it exceeds that limit, Argus retries with each long line shortened to three rows. Larger or incomplete diffs show file stats with an explanation. Resizing recalculates the limit using cached data. File folding is unavailable in stats and CI.
 
 The detail pane folds each thread, PR comment, and review to one line:
 

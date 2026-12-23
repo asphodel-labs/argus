@@ -49,11 +49,11 @@ type detailEntry struct {
 	at      time.Time
 }
 
-// detailItem is one foldable block of the conversation: a review thread, a
-// PR comment, or a review with a body.
+// detailItem is a foldable file or discussion block.
 type detailItem struct {
-	key  string
-	kind itemKind
+	headerRows int
+	key        string
+	kind       itemKind
 	// line is the index of the header line in the content lines.
 	line int
 }
@@ -66,7 +66,10 @@ const (
 	itemThread itemKind = iota
 	itemComment
 	itemReview
+	itemFile
 )
+
+type fileKey struct{ pr, path string }
 
 // detailTab is a tab of the detail pane.
 type detailTab int
@@ -103,10 +106,11 @@ type detailPane struct {
 	// above them.
 	width, height int
 	offset        int
-	// cur is the index of the current item, or -1.
-	cur int
+	// Discussions and Overview have independent selections (-1 for none).
+	cur, fileCur int
+	fileFolds    map[fileKey]bool
 	// folds holds the fold state that the user set with za. Without an
-	// entry, a resolved thread is folded and all other items are open.
+	// entry, discussion items start folded.
 	folds map[string]bool
 
 	// compose is the inline reply box, or nil. composeEnd is the index of
@@ -135,7 +139,7 @@ func newDetailPane(me string, now func() time.Time, st Styles) detailPane {
 		me: me, now: now, styles: st,
 		cache: map[string]detailEntry{}, running: map[string]*detailSummary{}, errs: map[string]error{},
 		pending: map[string]model.PR{}, folds: map[string]bool{},
-		cur: -1, width: 20, height: 1, dirty: true,
+		cur: -1, fileCur: -1, fileFolds: map[fileKey]bool{}, width: 20, height: 1, dirty: true,
 	}
 }
 
@@ -160,7 +164,7 @@ func (d *detailPane) entry() (detailEntry, bool) {
 // with no current item.
 func (d *detailPane) selectPR(pr model.PR) {
 	if !d.hasSel || d.sel.ID != pr.ID {
-		d.offset, d.cur = 0, -1
+		d.offset, d.cur, d.fileCur = 0, -1, -1
 		d.dirty = true
 	}
 	d.sel, d.hasSel = pr, true
@@ -446,18 +450,26 @@ func (m *Model) handleDetailAction(a keymap.Action) tea.Cmd {
 	return nil
 }
 
+func (d *detailPane) itemCursor() *int {
+	if d.tab == tabOverview {
+		return &d.fileCur
+	}
+	return &d.cur
+}
+
 // followScroll keeps the current item on the screen after a scroll. If the
 // header of the current item left the screen, the item at the top of the
 // screen becomes current: the last item whose header is at or above the
 // offset, else the first item whose header is on the screen. Without such
 // an item, the current item does not change.
 func (d *detailPane) followScroll() {
+	cursor := d.itemCursor()
 	if len(d.items) == 0 {
 		return
 	}
 	top, bottom := d.offset, d.offset+d.height
-	if d.cur >= 0 && d.cur < len(d.items) {
-		if l := d.items[d.cur].line; l >= top && l < bottom {
+	if *cursor >= 0 && *cursor < len(d.items) {
+		if l := d.items[*cursor].line; l >= top && l < bottom {
 			return
 		}
 	}
@@ -471,11 +483,11 @@ func (d *detailPane) followScroll() {
 	if cur < 0 && d.items[0].line < bottom {
 		cur = 0
 	}
-	if cur < 0 || cur == d.cur {
+	if cur < 0 || cur == *cursor {
 		return
 	}
 	// The marker of the current item is drawn in layout.
-	d.cur = cur
+	*cursor = cur
 	d.dirty = true
 	d.layout()
 }
@@ -488,30 +500,37 @@ func (d *detailPane) clamp() {
 // jumpItem makes the next (dir 1) or previous (dir -1) item current and
 // scrolls its header to the top.
 func (d *detailPane) jumpItem(dir int) {
+	cursor := d.itemCursor()
 	if len(d.items) == 0 {
 		return
 	}
-	next := max(d.cur+dir, 0)
-	if next == d.cur || next >= len(d.items) {
+	next := max(*cursor+dir, 0)
+	if next == *cursor || next >= len(d.items) {
 		return
 	}
-	d.cur = next
+	*cursor = next
 	d.dirty = true
 	d.layout()
-	d.offset = d.items[d.cur].line
+	d.offset = d.items[*cursor].line
 }
 
 // toggleFold folds or opens the current item. The header of the item stays
 // visible.
 func (d *detailPane) toggleFold() {
-	if d.cur < 0 || d.cur >= len(d.items) {
+	cursor := d.itemCursor()
+	if *cursor < 0 || *cursor >= len(d.items) {
 		return
 	}
-	it := d.items[d.cur]
-	d.folds[it.key] = !d.isFolded(it.key)
+	it := d.items[*cursor]
+	if it.kind == itemFile {
+		key := fileKey{d.sel.ID, it.key}
+		d.fileFolds[key] = !d.fileFolds[key]
+	} else {
+		d.folds[it.key] = !d.isFolded(it.key)
+	}
 	d.dirty = true
 	d.layout()
-	if it.line < d.offset {
+	if it.line < d.offset || it.line >= d.offset+d.height {
 		d.offset = it.line
 	}
 	d.clamp()
@@ -621,10 +640,8 @@ func (d *detailPane) layout() {
 	d.composeEnd = -1
 	b.build(e.pr)
 	d.lines, d.items = b.lines, b.items
-	// Only the Discussions tab has items. The current item stays while
-	// another tab shows.
-	if d.tab == tabDiscussions && d.cur >= len(d.items) {
-		d.cur = len(d.items) - 1
+	if cursor := d.itemCursor(); d.tab != tabCI && *cursor >= len(d.items) {
+		*cursor = len(d.items) - 1
 	}
 	d.clamp()
 }
@@ -855,7 +872,7 @@ func (b *detailBuilder) item(key string, kind itemKind, head string, body func()
 	if len(b.items) == b.d.cur {
 		marker = st.Title.Render("›")
 	}
-	b.items = append(b.items, detailItem{key: key, kind: kind, line: len(b.lines)})
+	b.items = append(b.items, detailItem{key: key, kind: kind, headerRows: 1, line: len(b.lines)})
 	b.add(marker + arrow + " " + head)
 	if !folded {
 		body()
@@ -1150,12 +1167,13 @@ func cleanDiffLine(line string) string {
 // longLineRows is the row limit of one diff line when the full diff does not fit.
 const longLineRows = 3
 
-// diff adds the diff if it fits in three content heights. If the full diff does
+// diff adds the diff if it fits in 20 content heights. If the full diff does
 // not fit, it shortens the long lines and tries again.
 func (b *detailBuilder) diff(t model.ChangeTotals, files []model.ChangedFile) string {
 	var lines []diffLine
 	var added, deleted int
-	limit := 3 * b.d.height
+	limit := 20 * b.d.height
+	var starts []int
 	for _, f := range files {
 		if f.Binary {
 			return "Binary patch unavailable."
@@ -1179,7 +1197,15 @@ func (b *detailBuilder) diff(t model.ChangeTotals, files []model.ChangedFile) st
 		case "removed":
 			newName = "/dev/null"
 		}
-		lines = append(lines, diffLine{text: cleanDiffLine("--- " + old)}, diffLine{text: cleanDiffLine("+++ " + newName)})
+		marker, arrow := " ", "▾"
+		if len(starts) == b.d.fileCur {
+			marker = "›"
+		}
+		if b.d.fileFolds[fileKey{b.d.sel.ID, f.Filename}] {
+			arrow = "▸"
+		}
+		starts = append(starts, len(lines))
+		lines = append(lines, diffLine{text: marker + arrow + " " + cleanDiffLine("--- "+old)}, diffLine{text: cleanDiffLine("+++ " + newName)})
 		for line := range strings.SplitSeq(strings.TrimSuffix(f.Patch, "\n"), "\n") {
 			if len(lines) > limit {
 				break
@@ -1199,11 +1225,21 @@ func (b *detailBuilder) diff(t model.ChangeTotals, files []model.ChangedFile) st
 			}
 		}
 		if rows <= limit {
-			b.add(renderDiff(lines, b.d.styles)...)
+			// Measure all hunks before applying folds so toggling cannot change eligibility.
+			starts = append(starts, len(lines))
+			for i, f := range files {
+				start := starts[i]
+				header := renderDiff(lines[start:start+2], b.d.styles)
+				b.items = append(b.items, detailItem{key: f.Filename, kind: itemFile, line: len(b.lines), headerRows: len(header)})
+				b.add(header...)
+				if !b.d.fileFolds[fileKey{b.d.sel.ID, f.Filename}] {
+					b.add(renderDiff(lines[start+2:starts[i+1]], b.d.styles)...)
+				}
+			}
 			return ""
 		}
 	}
-	return "Diff exceeds three screens."
+	return "Diff exceeds 20 screens."
 }
 
 // wrapDiffLine wraps a line and returns the number of rows. If the line needs

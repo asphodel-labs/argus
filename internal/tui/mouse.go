@@ -42,6 +42,9 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 			m.detail.layout()
 			m.detail.offset += n
 			m.detail.clamp()
+			if m.detail.tab == tabOverview {
+				m.detail.followScroll()
+			}
 		}
 	case tea.MouseClickMsg:
 		if mouse.Button != tea.MouseLeft {
@@ -93,8 +96,8 @@ func (d *detailPane) click(row int) {
 	d.layout()
 	line := d.offset + row
 	for i, it := range d.items {
-		if it.line == line {
-			d.cur = i
+		if line >= it.line && line < it.line+it.headerRows {
+			*d.itemCursor() = i
 			d.toggleFold()
 			return
 		}

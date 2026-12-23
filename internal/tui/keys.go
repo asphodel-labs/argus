@@ -53,6 +53,10 @@ type HelpSection struct {
 // live keymap. An action with no binding does not show.
 func (m *Model) helpSections() []HelpSection {
 	km := m.keys.Keymap()
+	if m.focus == FocusDetail {
+		m.detail.layout()
+	}
+	files := m.detail.tab == tabOverview && len(m.detail.items) > 0
 	lines := func(actions []keymap.Action) []HelpLine {
 		var out []HelpLine
 		for _, a := range actions {
@@ -80,10 +84,21 @@ func (m *Model) helpSections() []HelpSection {
 							desc = "Return to list"
 						}
 					case keymap.ActSelect, keymap.ActToggleFold:
-						if m.detail.tab != tabDiscussions {
+						if files {
+							desc = "Fold or open file"
+						} else if m.detail.tab != tabDiscussions {
 							continue
+						} else {
+							desc = "Fold or open item"
 						}
-						desc = "Fold or open item"
+					case keymap.ActNextItem:
+						if files {
+							desc = "Next file"
+						}
+					case keymap.ActPrevItem:
+						if files {
+							desc = "Previous file"
+						}
 					case keymap.ActDown:
 						desc = "Scroll down one line"
 					case keymap.ActUp:
@@ -100,7 +115,7 @@ func (m *Model) helpSections() []HelpSection {
 	pane := HelpSection{Title: "List pane", Lines: lines(listActions)}
 	if m.focus == FocusDetail {
 		pane = HelpSection{Title: "Detail pane", Lines: lines(detailActions)}
-		if m.detail.tab == tabDiscussions {
+		if files || m.detail.tab == tabDiscussions {
 			pane.Lines = append(pane.Lines, lines([]keymap.Action{keymap.ActNextItem, keymap.ActPrevItem})...)
 		}
 	}

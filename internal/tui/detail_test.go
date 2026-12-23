@@ -1631,6 +1631,7 @@ func overviewLines(m *Model) string {
 
 func TestOverviewChangesSize(t *testing.T) {
 	pr, det := overviewFixture()
+	det.files[1][0].Patch = "@@ -1,36 +1,36 @@\n" + strings.Repeat(" context\n", 35) + "-old\n+" + strings.Repeat("x", 39)
 	m := newDetailModel(t, det, fixedNow, detailSnapshot(pr))
 	run(m, m.openPR(pr))
 	d := &m.detail
@@ -1648,7 +1649,7 @@ func TestOverviewChangesSize(t *testing.T) {
 			t.Fatalf("%v offset %d: %s", s, d.offset, got)
 		}
 		if s.diff {
-			if !strings.HasPrefix(body, "--- a/file.go\n+++ b/file.go\n@@ -1,2 +1,2 @@\n context\n-old\n+") || strings.ReplaceAll(strings.Split(body, "-old\n")[1], "\n", "") != "+"+strings.Repeat("x", 39) {
+			if !strings.HasPrefix(body, " ▾ --- a/file.go\n+++ b/file.go\n@@ -1,36 +1,36 @@\n"+strings.Repeat(" context\n", 35)+"-old\n+") || strings.ReplaceAll(strings.Split(body, "-old\n")[1], "\n", "") != "+"+strings.Repeat("x", 39) {
 				t.Fatalf("%v: %s", s, body)
 			}
 		} else if strings.Contains(body, "@@") || !strings.Contains(body, "file.go  +1 -1") || !strings.Contains(body, "PR totals") {
@@ -1660,23 +1661,30 @@ func TestOverviewChangesSize(t *testing.T) {
 	}
 }
 
-func TestOverviewChangesLongLine(t *testing.T) {
+func overviewRetryFixture() (model.PR, *changesDetailer) {
 	pr, det := overviewFixture()
-	det.files[1][0].Patch = "@@ -1,2 +1,2 @@\n context\n-old\n+" + strings.Repeat("x", 18000)
+	// Two headers, one hunk header, 33 context rows, a deletion and a
+	// three-row addition fill 20 screens. One context row wraps at 39.
+	det.files[1][0].Patch = "@@ -1,34 +1,34 @@\n" + strings.Repeat(" context\n", 32) + " " + strings.Repeat("y", 39) + "\n-old\n+" + strings.Repeat("x", 18000)
+	return pr, det
+}
+
+func TestOverviewChangesLongLine(t *testing.T) {
+	pr, det := overviewRetryFixture()
 	m := newDetailModel(t, det, fixedNow, detailSnapshot(pr))
 	run(m, m.openPR(pr))
+	cut := "-old\n+" + strings.Repeat("x", 39) + "\n" + strings.Repeat("x", 40) + "\n… 17921 more characters"
 	for _, s := range []struct {
-		height int
-		want   string
+		width, height int
+		want          string
 	}{
-		{3, "-old\n+" + strings.Repeat("x", 39) + "\n" + strings.Repeat("x", 40) + "\n… 17921 more characters"},
-		{2, "Diff exceeds three screens."},
-		{200, "-old\n+" + strings.Repeat("x", 39) + "\n" + strings.Repeat("x", 40) + "\n" + strings.Repeat("x", 40)},
+		{40, 3, cut}, {40, 2, cut}, {39, 2, "Diff exceeds 20 screens."},
+		{40, 200, "-old\n+" + strings.Repeat("x", 39) + "\n" + strings.Repeat("x", 40) + "\n" + strings.Repeat("x", 40)},
 	} {
-		m.detail.setSize(40, s.height+1)
+		m.detail.setSize(s.width, s.height+1)
 		got := overviewLines(m)
-		if !strings.Contains(got, s.want) || strings.Contains(got, "more characters") != (s.height == 3) {
-			t.Fatalf("height %d: %.600s", s.height, got)
+		if !strings.Contains(got, s.want) || strings.Contains(got, "more characters") != (s.want == cut) {
+			t.Fatalf("%v: %.700s", s, got)
 		}
 	}
 }
@@ -1785,4 +1793,109 @@ func TestDetailPreloadFiles(t *testing.T) {
 	checkPreload(t, m, 1, 2)
 	run(m, files)
 	checkPreload(t, m, 0, 0)
+}
+
+func overviewFilesModel(t *testing.T) (*Model, *changesDetailer) {
+	t.Helper()
+	pr, det := overviewFixture()
+	pr.Threads = actionPR().Threads
+	pr.ChangeTotals = &model.ChangeTotals{ChangedFiles: new(3), Additions: new(2), Deletions: new(2)}
+	det.files[1] = []model.ChangedFile{
+		{Filename: "add.go", Status: "added", Patch: "@@ -0,0 +1 @@\n+func added() {}"},
+		{Filename: "gone.go", Status: "removed", Patch: "@@ -1 +0,0 @@\n-func gone() {}"},
+		{Filename: "new.go", PreviousFilename: "old.go", Status: "renamed", Patch: "@@ -1 +1 @@\n-oldName\n+newName"},
+	}
+	other := pr
+	other.ID, other.Number = "B", 2
+	det.prs["A"], det.prs["B"] = pr, other
+	det.files[2] = det.files[1]
+	m := newDetailModel(t, det, fixedNow, detailSnapshot(pr, other))
+	run(m, m.openPR(pr))
+	m.focus = FocusDetail
+	m.detail.layout()
+	return m, det
+}
+
+func TestOverviewChangesFiles(t *testing.T) {
+	m, det := overviewFilesModel(t)
+	d := &m.detail
+	check := func(want ...string) {
+		t.Helper()
+		got := overviewLines(m)
+		for _, w := range want {
+			if !strings.Contains(got, w) {
+				t.Fatalf("missing %q in %s", w, got)
+			}
+		}
+	}
+	check("▾ --- /dev/null\n+++ b/add.go", "▾ --- a/gone.go\n+++ /dev/null", "▾ --- a/old.go\n+++ b/new.go", "func added", "func gone", "+newName")
+	press(m, "J")
+	check("›▾ --- /dev/null")
+	raw := strings.Join(d.lines, "\n")
+	press(m, "z", "a", "J", "enter", "J", "enter")
+	check("▸ --- /dev/null\n+++ b/add.go", "▸ --- a/gone.go\n+++ /dev/null", "›▸ --- a/old.go\n+++ b/new.go")
+	if strings.Contains(overviewLines(m), "@@") {
+		t.Fatal(overviewLines(m))
+	}
+	press(m, "K", "enter")
+	check("›▾ --- a/gone.go", "func gone", "▸ --- a/old.go", "▸ --- /dev/null")
+	press(m, "J", "enter", "K", "K", "enter")
+	if got := strings.Join(d.lines, "\n"); got != raw || !strings.Contains(got, "38;2;255;123;114") {
+		t.Fatal(got)
+	}
+	press(m, "enter", "l", "J", "J", "enter")
+	if d.cur != 1 || d.isFolded("T2") {
+		t.Fatal(overviewLines(m))
+	}
+	press(m, "h", "J", "J")
+	check("▸ --- /dev/null", "›▾ --- a/old.go")
+	if _, ok := m.currentItem(); ok {
+		t.Fatal("file targeted by discussion action")
+	}
+	m.github = &fakeGitHub{}
+	m.Update(key("r"))
+	if d.compose != nil || m.Dialogs() != 0 || !strings.Contains(m.Status().Message(), "open Discussions") {
+		t.Fatal(m.Status().Message())
+	}
+	press(m, "l")
+	if d.cur != 1 || d.isFolded("T2") {
+		t.Fatal(overviewLines(m))
+	}
+	press(m, "l", "J", "enter", "z", "a")
+	if len(d.items) != 0 || strings.Contains(m.helpView(), "Next file") {
+		t.Fatal(m.helpView())
+	}
+	press(m, "h", "h")
+	d.setSize(42, 8)
+	check("▸ --- /dev/null")
+	run(m, m.openPR(det.prs["B"]))
+	check("▾ --- /dev/null", "func added")
+	run(m, m.openPR(det.prs["A"]))
+	check("▸ --- /dev/null")
+	if len(det.requests) != 2 {
+		t.Fatal(det.requests)
+	}
+}
+
+func TestOverviewChangesFoldedLimit(t *testing.T) {
+	pr, det := overviewRetryFixture()
+	m := newDetailModel(t, det, fixedNow, detailSnapshot(pr))
+	run(m, m.openPR(pr))
+	m.focus = FocusDetail
+	d := &m.detail
+	d.setSize(40, 3)
+	press(m, "J", "enter")
+	if got := overviewLines(m); !strings.Contains(got, "›▸ ---") || strings.Contains(got, "@@") {
+		t.Fatal(got)
+	}
+	d.setSize(39, 3)
+	got := overviewLines(m)
+	if len(d.items) != 0 || !strings.Contains(got, "Diff exceeds 20 screens.") || !strings.Contains(got, "file.go  +1 -1") || strings.Contains(m.helpView(), "Next file") {
+		t.Fatal(got)
+	}
+	press(m, "J", "enter", "z", "a")
+	d.setSize(40, 3)
+	if got := overviewLines(m); !strings.Contains(got, "▸ ---") || strings.Contains(got, "@@") || len(det.requests) != 1 {
+		t.Fatal(got, det.requests)
+	}
 }

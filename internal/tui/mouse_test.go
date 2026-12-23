@@ -161,3 +161,51 @@ func TestMouseDetail(t *testing.T) {
 		t.Fatalf("cur %d, thread not folded:\n%s", d.cur, detailText(m))
 	}
 }
+
+func TestOverviewChangesMouse(t *testing.T) {
+	m, _ := overviewFilesModel(t)
+	d := &m.detail
+	x, _ := m.layout()
+	m.focus = FocusList
+	y := d.items[1].line + 2
+	click(m, x+2, y+1)
+	if m.focus != FocusDetail || d.fileCur != 1 || !d.fileFolds[fileKey{"A", "gone.go"}] {
+		t.Fatal(overviewLines(m))
+	}
+	click(m, x+2, y)
+	click(m, x+2, y+2)
+	if d.fileFolds[fileKey{"A", "gone.go"}] {
+		t.Fatal(overviewLines(m))
+	}
+	d.setSize(50, 4)
+	press(m, "K")
+	wheel(m, x+2, 3, tea.MouseWheelDown)
+	wheel(m, x+2, 3, tea.MouseWheelDown)
+	if d.fileCur != 1 {
+		t.Fatal(d.fileCur, d.offset)
+	}
+	press(m, "G")
+	if d.fileCur != 2 {
+		t.Fatal(d.fileCur, d.offset)
+	}
+	press(m, "enter")
+	if l := d.items[2].line; l < d.offset || l >= d.offset+d.height {
+		t.Fatal(l, d.offset)
+	}
+}
+
+func TestOverviewChangesWrappedHeader(t *testing.T) {
+	m, _ := overviewFilesModel(t)
+	d := &m.detail
+	d.setSize(10, 6)
+	press(m, "J")
+	if len(d.items) != 3 || d.items[0].headerRows != 4 {
+		t.Fatal(d.items)
+	}
+	// Click the wrapped end of +++ after scrolling past the first header.
+	d.offset++
+	d.click(2)
+	if d.offset != d.items[0].line || !d.fileFolds[fileKey{"A", "add.go"}] {
+		t.Fatal(d.offset, d.items)
+	}
+}
