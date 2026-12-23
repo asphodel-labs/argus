@@ -51,7 +51,7 @@ var prSummaryFields = `id
         labels(first: 20) { nodes { name } }
         stack { id number size }
         stackEntry { position }
-        commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state } } } }
+        commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
         comments(last: 1) { totalCount nodes { author { __typename login } createdAt } }
         reviews(last: 1) { totalCount nodes { author { __typename login } createdAt submittedAt } }
         reviewThreads(last: ` + strconv.Itoa(threadsPerPR) + `) {
@@ -90,6 +90,8 @@ var prSummaryQuery = `query PRSummary($owner: String!, $repo: String!, $number: 
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $number) {
         ` + prSummaryFields + followUpFields + `
+        assignees(first: 100) { ` + pageFields + ` nodes { login } }
+        reviewRequests(first: 100) { ` + pageFields + ` nodes { ` + requestedUserFields + ` } }
     }
   }
 }`
@@ -176,7 +178,13 @@ func (s *stackJSON) stack(position int) model.Stack {
 	return out
 }
 
+const requestedUserFields = "requestedReviewer { ... on User { login } }"
+
+type reviewRequestUser struct{ RequestedReviewer actorJSON }
+
 type prSummaryJSON struct {
+	Assignees      historyPage[actorJSON]
+	ReviewRequests historyPage[reviewRequestUser]
 	followUpHistory
 	ID             string     `json:"id"`
 	Number         int        `json:"number"`
@@ -211,7 +219,6 @@ type prSummaryJSON struct {
 	Commits struct {
 		Nodes []struct {
 			Commit struct {
-				CommittedDate     time.Time
 				StatusCheckRollup *struct {
 					State string `json:"state"`
 				} `json:"statusCheckRollup"`
@@ -383,7 +390,19 @@ func (c *Client) PRSummary(ctx context.Context, repo model.Repo, number int) (mo
 	if resp.Repository == nil || resp.Repository.PullRequest == nil {
 		return model.PR{}, rl, fmt.Errorf("%s: %w", name, ErrNotFound)
 	}
-	pr, err := c.withFollowUp(ctx, *resp.Repository.PullRequest, resp.Viewer.Login, &rl)
+	n := resp.Repository.PullRequest
+	viewer := resp.Viewer.Login
+	pr, err := c.withFollowUp(ctx, *n, viewer, &rl)
+	if err != nil || !pr.FollowUpChecked || pr.State != "OPEN" {
+		return pr, rl, err
+	}
+	assignees, err := readHistory(ctx, c, n.ID, "PullRequest", "assignees", "login", n.Assignees, &rl)
+	if err != nil {
+		return pr, rl, err
+	}
+	requests, err := readHistory(ctx, c, n.ID, "PullRequest", "reviewRequests", requestedUserFields, n.ReviewRequests, &rl)
+	pr.FollowUpOnly = !slices.ContainsFunc(assignees, func(a actorJSON) bool { return strings.EqualFold(a.Login, viewer) }) &&
+		!slices.ContainsFunc(requests, func(r reviewRequestUser) bool { return strings.EqualFold(r.RequestedReviewer.Login, viewer) })
 	return pr, rl, err
 }
 

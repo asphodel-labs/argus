@@ -1442,8 +1442,10 @@ func TestFollowUpSingleRefresh(t *testing.T) {
 				t.Fatal(p.snapshot)
 			}
 			fresh.FollowUpChecked = true
+			// Assignment or request added to a follow-up-only row, or removed from a shared row.
+			fresh.FollowUpOnly = !only
 			p.replacePR("p", fresh)
-			if review.Total != len(review.PRs) || (review.Total == 0) != only || (!only && review.PRs[0].FollowUp) || org.Total != 1 {
+			if review.Total != len(review.PRs) || (review.Total == 0) != fresh.FollowUpOnly || (!fresh.FollowUpOnly && review.PRs[0].FollowUp) || org.Total != 1 {
 				t.Fatal(p.snapshot)
 			}
 			fresh.State = state
