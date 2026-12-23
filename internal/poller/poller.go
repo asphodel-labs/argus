@@ -779,11 +779,19 @@ func (p *Poller) fetchAll(ctx context.Context) ([]Section, gh.RateLimit, error) 
 // fetchPages reads up to pages pages of q from the start.
 func (p *Poller) fetchPages(ctx context.Context, q string, pages int) (gh.SearchResult, error) {
 	var all gh.SearchResult
+	seen := make(map[string]bool)
 	after := ""
 	for range pages {
 		page, err := p.gh.Search(ctx, q, gh.PageSize, after)
 		if err != nil {
 			return gh.SearchResult{}, err
+		}
+		// A repeated PR can hide a missing one even when IssueCount matches.
+		for _, pr := range page.PRs {
+			if seen[pr.ID] {
+				return gh.SearchResult{}, fmt.Errorf("incomplete search results for %q: repeated PR", q)
+			}
+			seen[pr.ID] = true
 		}
 		all.PRs = append(all.PRs, page.PRs...)
 		all.IssueCount = page.IssueCount
