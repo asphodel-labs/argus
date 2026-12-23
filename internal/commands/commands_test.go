@@ -3,11 +3,16 @@ package commands
 import (
 	"context"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"text/template"
 
 	"github.com/asphodel-labs/argus/internal/config"
+	"github.com/asphodel-labs/argus/internal/keymap"
 	"github.com/asphodel-labs/argus/internal/model"
 	"github.com/asphodel-labs/argus/internal/review"
 )
@@ -242,5 +247,46 @@ func TestOverlayStartError(t *testing.T) {
 	err := r.Overlay(context.Background(), "log #12", "true")
 	if err == nil || err.Error() != "run /bin/agtermctl: not found" {
 		t.Errorf("err = %v, want %q", err, "run /bin/agtermctl: not found")
+	}
+}
+
+func TestPRAgentTemplate(t *testing.T) {
+	const example = `[[commands]]
+name = "review-pi"
+key = "P"
+mode = "background"
+run = "argus pr -agent pi {{.URL}}"`
+	doc, err := os.ReadFile("../../README.md")
+	if err != nil || !strings.Contains(string(doc), example) {
+		t.Fatalf("missing README example: %v", err)
+	}
+	km := keymap.Default()
+	if km.Action("p") != "claude" || km.Action("P") != "" {
+		t.Fatal("expected p for Claude and P free")
+	}
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	path := filepath.Join(dir, "config.toml")
+	pr := testPR
+	pr.URL = "https://github.com/acme/api/pull/7"
+	for _, agent := range []string{"pi", "codex"} {
+		if err := os.WriteFile(path, []byte(strings.ReplaceAll(example, "pi", agent)), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := config.Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cfg.Commands) != 1 || cfg.Commands[0].Key != "P" {
+			t.Fatal("missing Shift+P")
+		}
+		line, err := cfg.Commands[0].Render(pr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := exec.Command("/bin/sh", "-c", "argus() { printf '%s\\n' \"$@\"; }\n"+line).CombinedOutput()
+		if err != nil || string(out) != "pr\n-agent\n"+agent+"\n"+pr.URL+"\n" {
+			t.Fatalf("%q: %q, %v", line, out, err)
+		}
 	}
 }
