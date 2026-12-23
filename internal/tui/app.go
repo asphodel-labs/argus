@@ -180,15 +180,16 @@ type Model struct {
 	// find_prev use it.
 	findQuery string
 
-	width, height int
-	focus         Focus
-	help          bool
-	dialogs       []Dialog
-	status        StatusBar
-	toast         reviewToast
-	snapshot      *poller.Snapshot
-	list          listPane
-	detail        detailPane
+	width, height  int
+	focus          Focus
+	help           bool
+	dialogs        []Dialog
+	commandHistory []string
+	status         StatusBar
+	toast          reviewToast
+	snapshot       *poller.Snapshot
+	list           listPane
+	detail         detailPane
 	// cursorID is the ID of the PR under the list cursor at the last
 	// followCursor step, or "" for a row that is not a PR row.
 	cursorID string
