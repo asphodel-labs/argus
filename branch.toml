@@ -3,9 +3,11 @@ name = "cm/followup-02"
 author = "CM"
 created = "2026-12-23T22:35:37Z"
 base = "3efb591d6a6ce050fce1db83e7804d9dd2e3daf8"
-status = "open"
-head = "3efb591d6a6ce050fce1db83e7804d9dd2e3daf8"
+status = "merged"
+head = "8a7515bddcd0f41ccfd9318e62be14f48953b497"
 ready_head = "8a7515bddcd0f41ccfd9318e62be14f48953b497"
+merged_as = "6f2d9a4c16a6f799ee17f9a38eb1fc2e977946ab"
+merged_by = "CM <cm@localhost>"
 external_id = "followup#02"
 
 [[revisions]]
