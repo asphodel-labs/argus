@@ -84,4 +84,7 @@ func (f *finder) paste(text string) {
 	f.match()
 }
 
-func (c *commandLine) paste(text string) { c.text = append(c.text, []rune(text)...) }
+func (c *commandLine) paste(text string) {
+	c.cycle = nil
+	c.text = append(c.text, []rune(text)...)
+}

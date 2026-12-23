@@ -308,6 +308,30 @@ func TestCommandLineCompletion(t *testing.T) {
 	})
 }
 
+func TestCommandLinePasteResetsCompletion(t *testing.T) {
+	for _, tc := range []struct{ prefix, paste, preview, want string }{
+		{"r", " claude q", ":review claude q█uick   quick", "review claude quick"},
+		{"rev", " pi quick", ":review pi quick█   quick", "review pi quick"},
+		{"r", " pi x", ":review pi x█", "review pi x"},
+	} {
+		t.Run(tc.paste, func(t *testing.T) {
+			env := newActionModel(t, draftPR())
+			env.press(":")
+			env.typeText(tc.prefix)
+			env.press("tab")
+			env.m.Update(tea.PasteMsg{Content: tc.paste})
+			c := env.m.topDialog().(*commandLine)
+			if got := ansi.Strip(c.View(80)); got != tc.preview {
+				t.Fatalf("after paste: got %q, want %q", got, tc.preview)
+			}
+			env.press("tab")
+			if got := string(c.text); got != tc.want {
+				t.Fatalf("after Tab: got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestCommandLineDoubleEnter(t *testing.T) {
 	env := newActionModel(t, openPR())
 	env.press(":")
