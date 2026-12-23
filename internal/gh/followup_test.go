@@ -2,6 +2,7 @@ package gh
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -9,9 +10,22 @@ import (
 	"github.com/asphodel-labs/argus/internal/model"
 )
 
+func mockHeadPush(t *testing.T, c *Client, day string) {
+	t.Helper()
+	rest, _ := newRESTTestClient(t, func(r *http.Request) restReply {
+		if r.URL.Path != "/repos/dev/fork/activity" || r.URL.Query().Get("ref") != "refs/heads/topic/test" {
+			t.Fatal(r.URL)
+		}
+		return restReply{status: 200, body: `[{"after":"new","timestamp":"2026-01-` + day + `T00:00:00Z"}]`}
+	})
+	c.rest = rest.rest
+}
+
+const sourceBranch = `"headRepository":{"nameWithOwner":"dev/fork"},"headRefName":"topic/test",`
+
 func TestFollowUpSearch(t *testing.T) {
 	const base = `"state":"OPEN","author":{"login":"dev"},"history":{"nodes":[{"author":{"login":"me"},"state":"COMMENTED","submittedAt":"2026-01-02T00:00:00Z","commit":{"oid":"old"}}]}`
-	const commit = `"headRefOid":"new","commits":{"nodes":[{"commit":{"committedDate":"2026-01-01T00:00:00Z"}}]}`
+	const commit = sourceBranch + `"headRefOid":"new","commits":{"nodes":[{"commit":{"committedDate":"2026-01-01T00:00:00Z"}}]}`
 	const thread = `"discussions":{"nodes":[{"id":"thread","comments":{"nodes":[{"author":{"login":"me"},"createdAt":"2026-01-01T00:00:00Z"}],"pageInfo":{"hasNextPage":true,"endCursor":"comment"}}}]}`
 	handle := func(req gqlRequest) reply {
 		nodes, page := "", ""
@@ -47,6 +61,7 @@ func TestFollowUpSearch(t *testing.T) {
 	}
 	for range 2 {
 		c, ft := newTestClient(t, handle)
+		mockHeadPush(t, c, "03")
 		res, err := c.NeedsMyReview(context.Background())
 		if err != nil || len(ft.requests()) != 5 || res.IssueCount != 3 || len(res.PRs) != 3 {
 			t.Fatalf("search: %+v %v", res, err)
@@ -110,14 +125,14 @@ func TestFollowUpCycles(t *testing.T) {
 
 func TestFollowUpSummaryCommit(t *testing.T) {
 	const review = `{"author":{"login":"me"},"state":"CHANGES_REQUESTED","submittedAt":"2026-01-02T00:00:00Z","commit":{"oid":"old"}}`
-	const reset = `,{"author":{"login":"me"},"state":"COMMENTED","submittedAt":"2026-01-04T00:00:00Z","commit":{"oid":"new"}}`
+	const reset = `,{"author":{"login":"me"},"state":"COMMENTED","submittedAt":"2026-01-04T00:00:00Z","commit":{"oid":"old"}}`
 	for _, tc := range []struct {
 		day, head, extra string
 		due              bool
 	}{
-		// Created locally before review, then pushed after submission.
-		{"01", "new", "", true},
-		{"02", "new", "", true},
+		// Same local commit date, different branch push times.
+		{"01", "new", "", false},
+		{"02", "new", "", false},
 		{"03", "old", "", false},
 		{"03", "new", "", true},
 		{"03", "new", reset, false},
@@ -127,15 +142,38 @@ func TestFollowUpSummaryCommit(t *testing.T) {
 				t.Fatal(req.Query)
 			}
 			return reply{200, `{"data":{"viewer":{"login":"me"},"repository":{"pullRequest":{
- "id":"p","state":"OPEN","author":{"login":"dev"},"headRefOid":"` + tc.head + `",
+ ` + sourceBranch + `"id":"p","state":"OPEN","author":{"login":"dev"},"headRefOid":"` + tc.head + `",
  "updatedAt":"2026-01-06T00:00:00Z",
- "commits":{"nodes":[{"commit":{"committedDate":"2026-01-` + tc.day + `T00:00:00Z","statusCheckRollup":{"state":"SUCCESS"}}}]},
+ "commits":{"nodes":[{"commit":{"committedDate":"2026-01-01T00:00:00Z","statusCheckRollup":{"state":"SUCCESS"}}}]},
  "history":{"nodes":[` + review + tc.extra + `]}
  }}}}`}
 		})
+		mockHeadPush(t, c, tc.day)
 		pr, _, err := c.PRSummary(context.Background(), model.Repo{Owner: "a", Name: "b"}, 1)
 		if err != nil || !pr.FollowUpChecked || pr.FollowUp != tc.due {
 			t.Fatalf("%+v: due=%v err=%v", tc, pr.FollowUp, err)
+		}
+	}
+}
+
+func TestFollowUpMembership(t *testing.T) {
+	for _, tc := range []struct {
+		fields string
+		only   bool
+	}{
+		{`"assignees":{"nodes":[{"login":"Me"}]}`, false},
+		{`"reviewRequests":{"nodes":[{"requestedReviewer":{"login":"ME"}}]}`, false},
+		{`"assignees":{"nodes":[{"login":"other"}]},"reviewRequests":{"nodes":[{"requestedReviewer":{}}]}`, true},
+	} {
+		c, _ := newTestClient(t, func(req gqlRequest) reply {
+			if !strings.Contains(req.Query, "assignees(") || !strings.Contains(req.Query, "reviewRequests(") {
+				t.Fatal(req.Query)
+			}
+			return reply{200, `{"data":{"viewer":{"login":"me"},"repository":{"pullRequest":{"id":"p","state":"OPEN",` + tc.fields + `}}}}`}
+		})
+		pr, _, err := c.PRSummary(context.Background(), model.Repo{Owner: "a", Name: "b"}, 1)
+		if err != nil || !pr.FollowUpChecked || pr.FollowUpOnly != tc.only {
+			t.Fatalf("%+v: %+v %v", tc, pr, err)
 		}
 	}
 }

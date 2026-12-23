@@ -689,8 +689,8 @@ func (p *Poller) replacePR(id string, pr model.PR) {
 			old := sec.PRs[j]
 			if !next.FollowUpChecked {
 				next.FollowUp = next.FollowUp || old.FollowUp
+				next.FollowUpOnly = old.FollowUpOnly
 			}
-			next.FollowUpOnly = old.FollowUpOnly
 		} else {
 			next.FollowUp = false
 			next.FollowUpOnly = false

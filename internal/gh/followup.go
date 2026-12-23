@@ -3,6 +3,8 @@ package gh
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -16,6 +18,7 @@ const commentFields = "author { login } createdAt state"
 const pageFields = "pageInfo { hasNextPage endCursor }"
 const threadFields = "id comments(first: 10) { " + pageFields + " nodes { " + commentFields + " } }"
 const followUpFields = `
+ headRefName headRepository { nameWithOwner }
  history: reviews(first: 50) { ` + pageFields + ` nodes { ` + reviewFields + ` } }
  discussions: reviewThreads(first: 20) { ` + pageFields + ` nodes { ` + threadFields + ` } }
 `
@@ -47,6 +50,9 @@ type discussion struct {
 }
 
 type followUpHistory struct {
+	HeadRefName    string
+	HeadRepository struct{ NameWithOwner string }
+
 	History     historyPage[reviewEvent]
 	Discussions historyPage[discussion]
 }
@@ -99,15 +105,11 @@ func (c *Client) withFollowUp(ctx context.Context, n prSummaryJSON, viewer strin
 	if last.State != "COMMENTED" && last.State != "CHANGES_REQUESTED" {
 		return pr, nil
 	}
-	// A commit can be created before review and pushed afterward. Compare
-	// revisions whenever possible. GitHub can omit the review's commit.
-	if last.Commit.OID != "" && pr.HeadSHA != "" {
-		pr.FollowUp = last.Commit.OID != pr.HeadSHA
-	} else if len(n.Commits.Nodes) > 0 {
-		pr.FollowUp = n.Commits.Nodes[0].Commit.CommittedDate.After(last.SubmittedAt)
-	}
-	if pr.FollowUp {
-		return pr, nil
+	if pr.HeadSHA != "" && pr.HeadSHA != last.Commit.OID && n.HeadRepository.NameWithOwner != "" && n.HeadRefName != "" {
+		pr.FollowUp, err = c.headPushedAfter(ctx, n, last.SubmittedAt)
+		if err != nil || pr.FollowUp {
+			return pr, err
+		}
 	}
 	if pr.Author.Login == "" {
 		return pr, nil
@@ -139,4 +141,28 @@ func (c *Client) withFollowUp(ctx context.Context, n prSummaryJSON, viewer strin
 		}
 	}
 	return pr, nil
+}
+
+// A pending review can point at an older revision when submitted. The
+// commit date can also precede the push. Check the latest change on the
+// source branch (possibly in a fork) against the head we actually read.
+func (c *Client) headPushedAfter(ctx context.Context, n prSummaryJSON, submitted time.Time) (bool, error) {
+	ref := "refs/heads/" + n.HeadRefName
+	path := "repos/" + n.HeadRepository.NameWithOwner + "/activity?per_page=1&ref=" + url.QueryEscape(ref)
+	var events []struct {
+		After     string
+		Timestamp time.Time
+		PushedAt  time.Time `json:"pushed_at"`
+	}
+	if err := c.rest.DoWithContext(ctx, http.MethodGet, path, nil, &events); err != nil {
+		return false, fmt.Errorf("follow-up activity for %s: %w", ref, err)
+	}
+	if len(events) == 0 || events[0].After != n.HeadRefOid {
+		return false, nil
+	}
+	at := events[0].Timestamp
+	if at.IsZero() {
+		at = events[0].PushedAt
+	}
+	return at.After(submitted), nil
 }
