@@ -385,7 +385,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 // does not handle can close the dialog (esc) or quit. With no dialog, the
 // key goes to the key engine.
 func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
-	s := msg.String()
+	s := literalKey(msg)
 	if n := len(m.dialogs); n > 0 {
 		d, cmd, handled := m.dialogs[n-1].Update(msg)
 		m.dialogs[n-1] = d
@@ -410,7 +410,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.help = false
 		return nil
 	}
-	r := m.keys.Feed(s)
+	r := feedNavigation(&m.keys, msg)
 	if r.Pending {
 		return m.keys.Wait()
 	}
@@ -590,6 +590,11 @@ func (m *Model) View() tea.View {
 	}
 	v := tea.NewView(main + "\n" + bottom)
 	v.AltScreen = true
+	v.KeyboardEnhancements = tea.KeyboardEnhancements{
+		ReportAlternateKeys:        true,
+		ReportAllKeysAsEscapeCodes: true,
+		ReportAssociatedText:       true,
+	}
 	v.MouseMode = tea.MouseModeCellMotion
 	return v
 }

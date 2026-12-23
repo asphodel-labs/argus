@@ -285,8 +285,9 @@ type Result struct {
 // Engine is not valid; use NewEngine. Engine is a value type, so that a
 // copy of a Bubble Tea model gets its own key state. The Keymap is shared.
 type Engine struct {
-	km      *Keymap
-	pending []string
+	km         *Keymap
+	pending    []string
+	translated bool // a pending key came from another layout
 	// id changes each time the pending prefix changes, so that an old
 	// which-key timer does nothing.
 	id    uint64
@@ -318,8 +319,46 @@ func (e *Engine) Reset() {
 		return
 	}
 	e.pending = nil
+	e.translated = false
 	e.popup = false
 	e.id++
+}
+
+// navigationBinding reports whether key can start or complete a motion
+// at the current prefix, including user-defined sequences.
+func (e *Engine) navigationBinding(key string) bool {
+	seq := seqKey(append(slices.Clip(e.pending), key))
+	for binding, action := range e.km.bind {
+		if binding != seq && !strings.HasPrefix(binding, seq+" ") {
+			continue
+		}
+		switch action {
+		case ActDown, ActUp, ActTop, ActBottom, ActHalfPageDown, ActHalfPageUp,
+			ActPageDown, ActPageUp, ActFocusNext, ActFocusPrev, ActFocusLeft, ActFocusRight,
+			ActNextSection, ActPrevSection, ActNextItem, ActPrevItem, ActNextTab, ActPrevTab,
+			ActNextPR, ActPrevPR, ActToggleFold, ActFind, ActFindNext, ActFindPrev:
+			return true
+		}
+	}
+	return false
+}
+
+// FeedLayout gives navigation priority to the physical key. Once a
+// prefix was translated, even a literal suffix may only finish a motion.
+func (e *Engine) FeedLayout(literal, physical string) Result {
+	if literal == physical && !e.translated {
+		return e.Feed(literal)
+	}
+	if e.navigationBinding(physical) {
+		r := e.Feed(physical)
+		e.translated = r.Pending
+		return r
+	}
+	if e.translated || e.navigationBinding(literal) {
+		e.Reset()
+		return Result{}
+	}
+	return e.Feed(literal)
 }
 
 // Feed gives one key to the engine. key is tea.KeyPressMsg.String().
