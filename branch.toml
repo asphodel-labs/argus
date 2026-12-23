@@ -5,4 +5,12 @@ created = "2026-12-23T21:34:39Z"
 base = "0925ace4bbf8e8aa30e4d41f9efd0f0f59bf2408"
 status = "open"
 head = "0925ace4bbf8e8aa30e4d41f9efd0f0f59bf2408"
+ready_head = "aa4a322963e0814128f860a472fbfa156eb52ca2"
 external_id = "reviewcmd#01"
+
+[[revisions]]
+n = 1
+head = "aa4a322963e0814128f860a472fbfa156eb52ca2"
+base = "0925ace4bbf8e8aa30e4d41f9efd0f0f59bf2408"
+time = "2026-12-23T21:39:05Z"
+desc = "c7f98d8af3a32fe3"
