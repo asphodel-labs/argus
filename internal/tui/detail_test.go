@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1601,6 +1602,10 @@ func TestDetailPreloadFailure(t *testing.T) {
 	}
 }
 
+func (f *fakeDetailer) PRFileDiff(context.Context, model.PR, model.ChangedFile) (string, bool, error) {
+	panic("unexpected file fetch")
+}
+
 func (f *fakeDetailer) PRFiles(context.Context, model.Repo, int) ([]model.ChangedFile, error) {
 	return nil, nil
 }
@@ -1709,7 +1714,7 @@ func TestOverviewChangesFallback(t *testing.T) {
 			m := newDetailModel(t, det, fixedNow, detailSnapshot(pr))
 			run(m, m.openPR(pr))
 			got := overviewLines(m)
-			if !strings.Contains(got, tc.want) || !strings.Contains(got, "PR totals") || strings.Contains(got, "@@") || strings.Contains(got, "(binary)") != tc.file.Binary {
+			if len(m.detail.items) != 1 || !strings.Contains(got, "▸ asset") || !strings.Contains(got, tc.want) || !strings.Contains(got, "PR totals") || strings.Contains(got, "@@") || strings.Contains(got, "(binary)") != tc.file.Binary {
 				t.Fatal(got)
 			}
 		})
@@ -1891,7 +1896,7 @@ func TestOverviewChangesFoldedLimit(t *testing.T) {
 	}
 	d.setSize(39, 3)
 	got := overviewLines(m)
-	if len(d.items) != 0 || !strings.Contains(got, "Diff exceeds 20 screens.") || !strings.Contains(got, "file.go  +1 -1") || strings.Contains(m.helpView(), "Next file") {
+	if len(d.items) != 1 || !strings.Contains(got, "›▸ file.go") || !strings.Contains(got, "Diff exceeds 20 screens.") || !strings.Contains(got, "file.go  +1 -1") || !strings.Contains(m.helpView(), "Next file") {
 		t.Fatal(got)
 	}
 	press(m, "J", "enter", "z", "a")
@@ -2062,5 +2067,129 @@ func TestDetailResolvedThreadStyle(t *testing.T) {
 				t.Errorf("missing %q in %q", part, raw)
 			}
 		}
+	}
+}
+
+type onDemandDetailer struct {
+	*changesDetailer
+	calls []string
+}
+
+func (f *onDemandDetailer) PRFileDiff(_ context.Context, pr model.PR, file model.ChangedFile) (string, bool, error) {
+	key := pr.ID + "/" + pr.HeadSHA + "/" + file.Filename
+	f.calls = append(f.calls, key)
+	if file.Filename == "unknown" {
+		return "", true, nil
+	}
+	if file.Filename == "retry" && !slices.Contains(f.calls[:len(f.calls)-1], key) {
+		return "", false, errors.New("offline")
+	}
+	return "@@ -1 +1 @@\n-old\n+" + key, false, nil
+}
+
+func TestOverviewChangesOnDemand(t *testing.T) {
+	pr, base := overviewFixture()
+	pr.BaseSHA, pr.HeadSHA = "base", "one"
+	base.prs["A"] = pr
+	det := &onDemandDetailer{changesDetailer: base}
+	base.files[1][0].Patch = "@@ -1,101 +1,101 @@\n" + strings.Repeat(" context\n", 100) + "-old\n+last"
+	m := newDetailModel(t, det, fixedNow, detailSnapshot(pr))
+	run(m, m.openPR(pr))
+	m.focus = FocusDetail
+	d := &m.detail
+	check := func(want string, n int) {
+		t.Helper()
+		got := overviewLines(m)
+		if !strings.Contains(got, want) || len(det.calls) != n {
+			t.Fatalf("want %q, calls %v, got %s", want, det.calls, got)
+		}
+	}
+	d.setSize(60, 5)
+	check("Diff exceeds 20 screens", 0)
+	press(m, "J", "enter")
+	check("+last", 0)
+	d.setSize(70, 4)
+	check("+last", 0)
+	press(m, "z", "a")
+	check("›▸ file.go", 0)
+
+	base.files[1] = []model.ChangedFile{
+		{Filename: "same"},
+		{Filename: "retry", Patch: "@@ -1 +1 @@\n-old"},
+		{Filename: "binary", Binary: true},
+		{Filename: "unknown", Patch: "invalid"},
+		{Filename: "truncated", Truncated: true, Patch: "@@ -1 +1 @@\n-old\n+new"},
+	}
+	pr.ChangeTotals = &model.ChangeTotals{ChangedFiles: new(6)}
+	base.prs["A"] = pr
+	run(m, m.refreshDetail("A"))
+	d.setSize(70, 50)
+	check("Partial file list.", 0)
+	press(m, "j", "k", "J", "K")
+	check("›▸ same", 0)
+	x, _ := m.layout()
+	_, pending := m.Update(tea.MouseClickMsg{X: x + 2, Y: d.items[0].line - d.offset + 2, Button: tea.MouseLeft})
+	if pending == nil {
+		t.Fatal("missing click load")
+	}
+	check("Loading diff", 0)
+	press(m, "enter", "enter")
+	d.setSize(65, 40)
+	check("Loading diff", 0)
+	press(m, "j", "enter")
+	check("offline", 1)
+	press(m, "enter", "z", "a")
+	check("+A/one/retry", 2)
+	press(m, "enter", "enter")
+	check("+A/one/retry", 2)
+	press(m, "J", "enter")
+	check("Binary file", 2)
+	press(m, "J", "enter", "enter", "enter")
+	check("unknown (binary)", 3)
+	press(m, "J", "enter")
+	check("+A/one/truncated", 4)
+
+	other := pr
+	other.ID, other.Number = "B", 2
+	base.prs["B"] = other
+	base.files[2] = base.files[1]
+	run(m, m.openPR(other))
+	press(m, "J", "enter")
+	check("+B/one/same", 5)
+	run(m, pending)
+	check("+B/one/same", 6)
+	if strings.Contains(overviewLines(m), "+A/one/same") {
+		t.Fatal("stale PR")
+	}
+	run(m, m.openPR(pr))
+	check("+A/one/same", 6)
+	pr.HeadSHA = "two"
+	base.prs["A"] = pr
+	run(m, m.openPR(pr))
+	check("▸ same", 6)
+	press(m, "J")
+	_, pending = m.Update(key("enter"))
+	check("Loading diff", 6)
+	pr.HeadSHA = "three"
+	base.prs["A"] = pr
+	run(m, m.openPR(pr))
+	press(m, "enter")
+	check("+A/three/same", 7)
+	run(m, pending)
+	check("+A/three/same", 8)
+
+	pr.BaseSHA = "different"
+	base.prs["A"] = pr
+	run(m, m.openPR(pr))
+	d.setSize(60, 4)
+	check("▸ same", 8)
+	_, pending = m.Update(key("enter"))
+	check("Loading diff", 8)
+	press(m, "J")
+	row := d.items[1].line - d.offset
+	run(m, pending)
+	check("+A/three/same", 9)
+	if d.items[1].line-d.offset != row {
+		t.Fatal("load above selection moved its header")
 	}
 }

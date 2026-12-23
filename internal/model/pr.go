@@ -104,6 +104,7 @@ type PR struct {
 	ReviewDecision ReviewDecision
 	Rollup         CheckState
 	HeadSHA        string
+	BaseSHA        string // Base branch tip at detail query time.
 	// HeadRef is the head branch name. Only the detail query sets it.
 	HeadRef   string
 	BaseRef   string

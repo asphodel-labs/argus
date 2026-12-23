@@ -352,6 +352,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.detail.compose.d.paste(msg.Content)
 			m.detail.showCompose()
 		}
+	case fileDiffMsg:
+		m.fileDiffLoaded(msg)
+		return nil
 	case filesLoadedMsg:
 		return m.filesLoaded(msg)
 	case detailLoadedMsg:
