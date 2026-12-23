@@ -3,9 +3,11 @@ name = "cm/layoutkeys-02"
 author = "CM"
 created = "2026-12-23T08:49:58Z"
 base = "5ce41a2d016fb698f85f325fb505961057366815"
-status = "open"
-head = "5ce41a2d016fb698f85f325fb505961057366815"
+status = "merged"
+head = "86f043e2077744a129c4217cd4ed8e2035c87489"
 ready_head = "86f043e2077744a129c4217cd4ed8e2035c87489"
+merged_as = "4a805da272fcdbf64a34b5b6f2f37621e926287f"
+merged_by = "CM <cm@localhost>"
 external_id = "layoutkeys#02"
 
 [[revisions]]
