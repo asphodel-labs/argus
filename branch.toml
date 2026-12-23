@@ -3,9 +3,11 @@ name = "cm/filediff-02"
 author = "CM"
 created = "2026-12-23T22:28:23Z"
 base = "f2afe2c4c09203a27691ad6fb14fa93b7bd365f5"
-status = "open"
-head = "f2afe2c4c09203a27691ad6fb14fa93b7bd365f5"
+status = "merged"
+head = "7de333f4a0f9df927ecbff27e1f4fe34fa68ff2b"
 ready_head = "7de333f4a0f9df927ecbff27e1f4fe34fa68ff2b"
+merged_as = "cb2f96c17a121a5de70348e929d04b4e68d07c16"
+merged_by = "CM <cm@localhost>"
 external_id = "filediff#02"
 
 [[revisions]]
