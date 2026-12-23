@@ -66,6 +66,7 @@ type Styles struct {
 	Muted             lipgloss.Style
 	Error             lipgloss.Style
 	Message           lipgloss.Style
+	ReviewToast       lipgloss.Style
 	HelpKey           lipgloss.Style
 	// Selection is the background of the list row under the cursor.
 	Selection lipgloss.Style
@@ -123,6 +124,7 @@ func NewStyles(overrides map[string]string) (Styles, error) {
 		Muted:             fg(ColorMuted),
 		Error:             fg(ColorError).Bold(true),
 		Message:           fg(ColorAccent),
+		ReviewToast:       fg(ColorApproved).Bold(true).Reverse(true).Padding(0, 1),
 		HelpKey:           fg(ColorAccent).Bold(true),
 		Selection:         lipgloss.NewStyle().Background(colors[ColorSelection]),
 		MarkNew:           fg(ColorMarkNew),

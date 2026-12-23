@@ -71,6 +71,8 @@ type actionDoneMsg struct {
 	// refresh asks for a new detail of the PR and a full list refresh
 	// after a success.
 	refresh bool
+	// toast is set only for a custom command invoked with Shift+P.
+	toast string
 }
 
 // action returns a command that runs fn off the update loop and reports
@@ -121,6 +123,9 @@ func (m *Model) handleActionDone(msg actionDoneMsg) tea.Cmd {
 		m.dialogs = slices.Delete(m.dialogs, at, at+1)
 	}
 	cmds := []tea.Cmd{m.status.SetMessage(msg.desc + ": done" + msg.note)}
+	if msg.toast != "" {
+		cmds = append(cmds, m.toast.show(msg.toast))
+	}
 	if msg.refresh {
 		cmds = append(cmds, m.refreshDetail(msg.prID))
 		if m.poller != nil {
@@ -166,7 +171,7 @@ func prRef(pr model.PR) string {
 // footer row. The pane header shows the ref of that PR. ci_runs uses the
 // repository of the list cursor row instead, so it needs no opened PR. ok
 // is false if a is not a PR action.
-func (m *Model) handlePRAction(a keymap.Action) (cmd tea.Cmd, ok bool) {
+func (m *Model) handlePRAction(a keymap.Action, singleKey string) (cmd tea.Cmd, ok bool) {
 	if a == keymap.ActCommand {
 		return PushDialog(m.newCommandLine()), true
 	}
@@ -182,7 +187,7 @@ func (m *Model) handlePRAction(a keymap.Action) (cmd tea.Cmd, ok bool) {
 		if i < 0 {
 			return nil, true
 		}
-		return m.runCustom(m.commands[i]), true
+		return m.runCustom(m.commands[i], singleKey == "P"), true
 	}
 	switch a {
 	case keymap.ActApprove, keymap.ActMerge, keymap.ActUpdateBranch, keymap.ActRequestReview, keymap.ActAssign,
@@ -208,7 +213,7 @@ func (m *Model) handlePRAction(a keymap.Action) (cmd tea.Cmd, ok bool) {
 			return m.status.SetMessage("the PR detail is not loaded yet"), true
 		}
 		if a == keymap.ActClaude {
-			return m.launchClaude(detail.pr), true
+			return m.launchClaude(detail.pr, singleKey == "p"), true
 		}
 		return m.startReview(detail.pr), true
 	}
