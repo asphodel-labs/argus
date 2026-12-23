@@ -3,9 +3,11 @@ name = "cm/cmdhistory-01"
 author = "CM"
 created = "2026-12-23T22:40:47Z"
 base = "7a815bc4beae2634b1abe0b7efd202abcd2eaebd"
-status = "open"
-head = "7a815bc4beae2634b1abe0b7efd202abcd2eaebd"
+status = "merged"
+head = "6ff3e848f44462ec413004c9fa3e3f74a17b795c"
 ready_head = "6ff3e848f44462ec413004c9fa3e3f74a17b795c"
+merged_as = "cffcc0949ffbeb4e569c73b71617d7afb827c829"
+merged_by = "CM <cm@localhost>"
 external_id = "cmdhistory#01"
 
 [[revisions]]
