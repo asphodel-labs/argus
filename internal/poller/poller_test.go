@@ -80,6 +80,7 @@ type etagCall struct {
 type fakeGH struct {
 	mu          sync.Mutex
 	totals      map[string]int // PR count for each paged query
+	overlap     string         // query whose second page repeats the last PR of the first
 	rl          gh.RateLimit
 	reviewErr   error
 	searchErr   error
@@ -152,6 +153,9 @@ func (f *fakeGH) Search(_ context.Context, q string, first int, after string) (g
 	res := gh.SearchResult{IssueCount: total, RateLimit: f.rl, HasNextPage: end < total}
 	for i := start; i < end; i++ {
 		res.PRs = append(res.PRs, model.PR{ID: fmt.Sprintf("%s#%d", q, i)})
+	}
+	if q == f.overlap && start == first && end > start {
+		res.PRs[0].ID = fmt.Sprintf("%s#%d", q, start-1)
 	}
 	if end > start {
 		res.EndCursor = "c" + strconv.Itoa(end)
@@ -1402,6 +1406,66 @@ func TestPRCachePageDepth(t *testing.T) {
 	u := <-p.Updates()
 	if u.Err != nil || len(u.Snapshot.Sections[2].PRs) != 2*gh.PageSize {
 		t.Fatalf("retry %+v", u)
+	}
+}
+
+func TestPRCacheOverlappingPages(t *testing.T) {
+	ctx := context.Background()
+	opts := Options{User: "me"}
+	for _, total := range []int{2 * gh.PageSize, 3 * gh.PageSize} {
+		t.Run(fmt.Sprintf("total=%d", total), func(t *testing.T) {
+			g := newFakeGH()
+			p := New(g, opts)
+			scope := p.scopes[2]
+			q := p.query(scope)
+			g.totals[q] = total
+			p.refresh(ctx, t0)
+			<-p.Updates()
+			p.loadMore(ctx, t0, scope)
+			saved := (<-p.Updates()).Snapshot
+
+			g.overlap = q
+			p = New(g, opts)
+			if !p.RestoreDepth(saved) || p.state[scope].pages != 2 {
+				t.Fatal("failed to restore two pages")
+			}
+			before := *p.state[scope]
+			p.refresh(ctx, t0)
+			if u := <-p.Updates(); u.Err == nil || u.Snapshot != nil || p.snapshot != nil {
+				t.Fatalf("expected error without snapshot for overlapping pages: %+v", u)
+			}
+			if *p.state[scope] != before || p.failures != 1 || !p.retryAt.Equal(t0.Add(backoffFirst)) {
+				t.Fatalf("state %+v, failures %d, retry at %v", p.state[scope], p.failures, p.retryAt)
+			}
+			g.overlap = ""
+			p.refresh(ctx, p.retryAt)
+			u := <-p.Updates()
+			if u.Err != nil || u.Snapshot == nil || len(u.Snapshot.Sections[2].PRs) != 2*gh.PageSize {
+				t.Fatalf("retry: %+v", u)
+			}
+			for i, pr := range u.Snapshot.Sections[2].PRs {
+				if pr.ID != fmt.Sprintf("%s#%d", q, i) {
+					t.Fatalf("unexpected PR at %d: %s", i, pr.ID)
+				}
+			}
+		})
+	}
+}
+
+func TestLoadMoreSkipsRepeatedPR(t *testing.T) {
+	ctx := context.Background()
+	g := newFakeGH()
+	p := New(g, Options{User: "me"})
+	scope := p.scopes[2]
+	q := p.query(scope)
+	g.totals[q] = 2 * gh.PageSize
+	p.refresh(ctx, t0)
+	<-p.Updates()
+	g.overlap = q
+	p.loadMore(ctx, t0, scope)
+	more := <-p.Updates()
+	if more.Err != nil || more.Snapshot == nil || len(more.Snapshot.Sections[2].PRs) != 2*gh.PageSize-1 {
+		t.Fatalf("loadMore should skip the duplicate: %+v", more)
 	}
 }
 
