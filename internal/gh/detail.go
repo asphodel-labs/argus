@@ -30,6 +30,40 @@ const (
 	detailStackEntries   = 50
 )
 
+var checkFields = fmt.Sprintf(`commits(last: 1) {
+        nodes {
+          commit {
+            statusCheckRollup {
+              state
+              contexts(first: %d) {
+                nodes {
+                  __typename
+                  ... on CheckRun {
+                    name
+                    status
+                    conclusion
+                    detailsUrl
+                    checkSuite { app { slug } workflowRun { databaseId } }
+                  }
+                  ... on StatusContext {
+                    context
+                    state
+                    targetUrl
+                    creator { login }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }`, detailChecks)
+
+var checksQuery = `query PRChecks($owner: String!, $repo: String!, $number: Int!) {
+ repository(owner:$owner,name:$repo) {
+ pullRequest(number:$number) { id headRefOid ` + checkFields + ` }
+ }
+}`
+
 var detailQuery = fmt.Sprintf(`query PRDetail($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) {
     mergeCommitAllowed
@@ -57,33 +91,7 @@ var detailQuery = fmt.Sprintf(`query PRDetail($owner: String!, $repo: String!, $
       repository { name owner { login } }
       author { __typename login }
       labels(first: 20) { nodes { name } }
-      commits(last: 1) {
-        nodes {
-          commit {
-            statusCheckRollup {
-              state
-              contexts(first: %d) {
-                nodes {
-                  __typename
-                  ... on CheckRun {
-                    name
-                    status
-                    conclusion
-                    detailsUrl
-                    checkSuite { app { slug } workflowRun { databaseId } }
-                  }
-                  ... on StatusContext {
-                    context
-                    state
-                    targetUrl
-                    creator { login }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
+      %s
       reviews(last: %d) {
         totalCount
         nodes { id author { __typename login } state body submittedAt }
@@ -133,7 +141,7 @@ fragment CommentFields on Comment {
   body
   createdAt
   ... on Reactable { reactionGroups { content viewerHasReacted reactors { totalCount } } }
-}`, detailChecks, detailReviews, detailThreads, detailThreadComments, detailComments,
+}`, checkFields, detailReviews, detailThreads, detailThreadComments, detailComments,
 	detailReviewRequests, detailAssignees, detailStackEntries)
 
 type reactionGroupJSON struct {
@@ -386,14 +394,7 @@ func (c *Client) PRDetail(ctx context.Context, owner, repo string, n int) (model
 		}
 	}
 
-	if k := len(d.Commits.Nodes); k > 0 {
-		if roll := d.Commits.Nodes[k-1].Commit.StatusCheckRollup; roll != nil {
-			pr.Rollup = model.CheckState(roll.State)
-			for _, cc := range roll.Contexts.Nodes {
-				pr.Checks = append(pr.Checks, cc.check())
-			}
-		}
-	}
+	d.fillChecks(&pr)
 
 	pr.ReviewCount = d.Reviews.TotalCount
 	for _, rv := range d.Reviews.Nodes {
@@ -439,4 +440,37 @@ func (c *Client) PRDetail(ctx context.Context, owner, repo string, n int) (model
 		pr.Assignees = append(pr.Assignees, u.actor())
 	}
 	return pr, nil
+}
+
+func (d *prDetailJSON) fillChecks(pr *model.PR) {
+	if k := len(d.Commits.Nodes); k > 0 {
+		if roll := d.Commits.Nodes[k-1].Commit.StatusCheckRollup; roll != nil {
+			pr.Rollup = model.CheckState(roll.State)
+			for _, cc := range roll.Contexts.Nodes {
+				pr.Checks = append(pr.Checks, cc.check())
+			}
+		}
+	}
+}
+
+// PRChecks verifies individual contexts even when the rollup hasn't changed.
+func (c *Client) PRChecks(ctx context.Context, pr model.PR) (model.CheckState, []model.Check, error) {
+	var resp detailResponse
+	vars := map[string]any{"owner": pr.Repo.Owner, "repo": pr.Repo.Name, "number": pr.Number}
+	if err := c.query(ctx, "PR checks", checksQuery, vars, &resp); err != nil {
+		return "", nil, err
+	}
+	if resp.Repository == nil || resp.Repository.PullRequest == nil {
+		return "", nil, ErrNotFound
+	}
+	d := resp.Repository.PullRequest
+	if d.ID != pr.ID || d.HeadRefOid != pr.HeadSHA || len(d.Commits.Nodes) != 1 {
+		return "", nil, errors.New("incomplete or outdated checks")
+	}
+	if roll := d.Commits.Nodes[0].Commit.StatusCheckRollup; roll != nil && (roll.State == "" || roll.Contexts.Nodes == nil) {
+		return "", nil, errors.New("incomplete check contexts")
+	}
+	var result model.PR
+	d.fillChecks(&result)
+	return result.Rollup, result.Checks, nil
 }

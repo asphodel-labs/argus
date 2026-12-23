@@ -45,10 +45,11 @@ type detailSummary struct {
 
 // detailEntry is one cached detail.
 type detailEntry struct {
-	changes *filesLoadedMsg
-	summary detailSummary
-	pr      model.PR
-	at      time.Time
+	verification *checkJob
+	changes      *filesLoadedMsg
+	summary      detailSummary
+	pr           model.PR
+	at           time.Time
 }
 
 // detailItem is a foldable file or discussion block.
@@ -236,6 +237,22 @@ func (d *detailPane) enqueue(pr model.PR, force bool) {
 	} else if entry, ok := d.cache[id]; !force && ok && entry.summary.matches(pr) {
 		return
 	}
+	if rev := d.fileLoads[id]; rev != nil {
+		if pr.HeadSHA != rev.head || (pr.BaseSHA != "" && pr.BaseSHA != rev.base) {
+			delete(d.fileLoads, id)
+		} else {
+			// Preserve completed patches on a metadata change, but detach
+			// outstanding commands from the superseded detail.
+			next := &revisionLoads{base: rev.base, head: rev.head, files: make(map[string]fileDiffMsg)}
+			for path, f := range rev.files {
+				if !f.pending && f.err == nil {
+					f.revision = next
+					next.files[path] = f
+				}
+			}
+			d.fileLoads[id] = next
+		}
+	}
 	delete(d.cache, id)
 	if d.sel.ID == id {
 		d.dirty = true
@@ -267,6 +284,11 @@ func (m *Model) syncDetail() tea.Cmd {
 				d.sel = pr
 			}
 			d.enqueue(pr, slices.Contains(snap.Changed, pr.ID))
+			// A previous session may have ended between PRDetail and PRFiles.
+			if e, ok := d.cache[pr.ID]; ok && e.pr.ChangeTotals != nil && (e.changes == nil || e.changes.err != nil) && d.running[pr.ID] == nil {
+				d.pending[pr.ID] = pr
+				d.order = append(d.order, pr.ID)
+			}
 		}
 	}
 	// A finder result or a recently closed PR can still be shown off-list.
@@ -353,6 +375,10 @@ func (m *Model) startDetails() tea.Cmd {
 		delete(d.pending, id)
 		summary := summaryOf(pr)
 		d.running[id] = &summary
+		if e, ok := d.cache[id]; ok {
+			cmds = append(cmds, m.fetchFiles(id, e.pr))
+			continue
+		}
 		ctx, det, at := m.ctx, m.detailer, d.now()
 		cmds = append(cmds, func() tea.Msg {
 			p, err := det.PRDetail(ctx, pr.Repo.Owner, pr.Repo.Name, pr.Number)
@@ -388,20 +414,25 @@ func (m *Model) detailLoaded(msg detailLoadedMsg) tea.Cmd {
 				}
 			}
 			d.cache[msg.id] = detailEntry{pr: msg.pr, at: msg.at, summary: *summary}
+			m.saveCache()
 		}
 		if d.sel.ID == msg.id {
 			d.dirty = true
 		}
 	}
 	if summary != nil && msg.err == nil && msg.pr.ChangeTotals != nil {
-		ctx, det := m.ctx, m.detailer
-		return func() tea.Msg {
-			files, err := det.PRFiles(ctx, msg.pr.Repo, msg.pr.Number)
-			return filesLoadedMsg{id: msg.id, files: files, err: err}
-		}
+		return m.fetchFiles(msg.id, msg.pr)
 	}
 	delete(d.running, msg.id)
 	return m.startDetails()
+}
+
+func (m *Model) fetchFiles(id string, pr model.PR) tea.Cmd {
+	ctx, det := m.ctx, m.detailer
+	return func() tea.Msg {
+		files, err := det.PRFiles(ctx, pr.Repo, pr.Number)
+		return filesLoadedMsg{id: id, files: files, err: err}
+	}
 }
 
 type filesLoadedMsg struct {
@@ -418,6 +449,9 @@ func (m *Model) filesLoaded(msg filesLoadedMsg) tea.Cmd {
 	if e, ok := d.cache[msg.id]; ok && d.running[msg.id] != nil {
 		e.changes = &msg
 		d.cache[msg.id] = e
+		if msg.err == nil {
+			m.saveCache()
+		}
 		if d.sel.ID == msg.id {
 			d.dirty = true
 		}
@@ -590,6 +624,9 @@ func (m *Model) fileDiffLoaded(msg fileDiffMsg) {
 		return
 	}
 	msg.revision.files[msg.path] = msg
+	if msg.err == nil {
+		m.saveCache()
+	}
 	if d.sel.ID != msg.id || d.tab != tabOverview {
 		return
 	}
@@ -1178,6 +1215,9 @@ func (b *detailBuilder) mergeLine(pr model.PR) string {
 func (b *detailBuilder) checks(pr model.PR) {
 	st := b.d.styles
 	b.add(st.Title.Render(fmt.Sprintf("Checks (%d)", len(pr.Checks))))
+	if e, ok := b.d.entry(); ok && e.verification != nil {
+		b.add(st.Muted.Render("Stale checks · awaiting verification"))
+	}
 	if len(pr.Checks) == 0 {
 		b.add(st.Muted.Render("No checks."))
 		return

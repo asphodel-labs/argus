@@ -16,6 +16,7 @@ import (
 	"github.com/asphodel-labs/argus/internal/keymap"
 	"github.com/asphodel-labs/argus/internal/model"
 	"github.com/asphodel-labs/argus/internal/poller"
+	"github.com/asphodel-labs/argus/internal/state"
 )
 
 // Focus is the pane that gets the pane keys.
@@ -95,6 +96,8 @@ type notifyDoneMsg struct{ err error }
 
 // Options configure the root model.
 type Options struct {
+	Cache *state.CacheWriter
+	Saved *state.PRCache
 	// Context is the context of the notifier calls. It is
 	// context.Background when nil.
 	Context  context.Context
@@ -150,6 +153,8 @@ type Options struct {
 // Model is the root Bubble Tea model: two panes, the status bar, the help
 // overlay, and the dialog stack.
 type Model struct {
+	cache     *state.CacheWriter
+	checks    checkQueue
 	ctx       context.Context
 	poller    Poller
 	notifier  Notifier
@@ -245,6 +250,10 @@ func New(opts Options) (*Model, error) {
 		reviewing: map[string]bool{},
 	}
 	m.resize()
+	m.cache = opts.Cache
+	if opts.Saved != nil {
+		m.restore(opts.Saved)
+	}
 	return m, nil
 }
 
@@ -352,6 +361,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.detail.compose.d.paste(msg.Content)
 			m.detail.showCompose()
 		}
+	case checksMsg:
+		return m.checksLoaded(msg)
 	case fileDiffMsg:
 		m.fileDiffLoaded(msg)
 		return nil
@@ -523,15 +534,26 @@ func (m *Model) handlePoller(u poller.Update) tea.Cmd {
 	}
 	// A full refresh sets a new RefreshedAt. A load more and a single-PR
 	// refresh keep the old one. A single-PR refresh sets Changed.
-	full := m.snapshot != nil && !u.Snapshot.RefreshedAt.Equal(m.snapshot.RefreshedAt)
+	full := m.status.Saved || (m.snapshot != nil && !u.Snapshot.RefreshedAt.Equal(m.snapshot.RefreshedAt))
 	single := m.snapshot != nil && !full && len(u.Snapshot.Changed) > 0
 	if full || single {
 		m.list.addMarks(diffMarks(m.snapshot, u.Snapshot, m.list.me))
 	}
+	_, wasListed := m.list.findPR(m.detail.sel.ID)
+	m.status.Saved = false
 	m.snapshot = u.Snapshot
 	m.list.setSnapshot(u.Snapshot)
+	if _, listed := m.list.findPR(m.detail.sel.ID); full && m.detail.hasSel && wasListed && !listed {
+		m.detail.hasSel = false
+		m.detail.dirty = true
+		m.list.opened = ""
+	}
 	m.followCursor()
 	cmds = append(cmds, m.syncDetail())
+	if full {
+		cmds = append(cmds, m.verifyChecks())
+	}
+	m.saveCache()
 	m.status.Err = nil
 	m.status.Queue = u.Snapshot.QueueLabel()
 	m.status.LastRefresh = u.Snapshot.RefreshedAt

@@ -10,6 +10,8 @@ import (
 	"testing"
 	"text/template"
 
+	ghconfig "github.com/cli/go-gh/v2/pkg/config"
+
 	"github.com/asphodel-labs/argus/internal/config"
 	"github.com/asphodel-labs/argus/internal/keymap"
 	"github.com/asphodel-labs/argus/internal/poller"
@@ -155,5 +157,36 @@ run = "argus pr -agent pi {{.URL}}"`
 		if !strings.Contains(help.String(), part) {
 			t.Errorf("missing %q in %s", part, help.String())
 		}
+	}
+}
+
+func TestPRCacheLocalLogin(t *testing.T) {
+	orig := ghconfig.Read
+	t.Cleanup(func() { ghconfig.Read = orig })
+	local := ghconfig.ReadFromString("hosts:\n  github.com:\n    user: alice\n    oauth_token: synthetic\n  git.example.org:\n    user: bob\n    oauth_token: synthetic-enterprise\n")
+	ghconfig.Read = func(*ghconfig.Config) (*ghconfig.Config, error) { return local, nil }
+	for _, name := range []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"} {
+		t.Setenv(name, "")
+	}
+	for _, tc := range []struct{ host, login, override string }{
+		{"github.com", "alice", "GH_TOKEN"}, {"github.com", "alice", "GITHUB_TOKEN"},
+		{"git.example.org", "bob", "GH_ENTERPRISE_TOKEN"}, {"git.example.org", "bob", "GITHUB_ENTERPRISE_TOKEN"},
+	} {
+		t.Setenv("GH_HOST", tc.host)
+		cfg := &config.Config{}
+		opts, account := localLogin(cfg)
+		if account != tc.login || cfg.User != tc.login || opts.Host != tc.host {
+			t.Fatalf("host %s login %q user %q", tc.host, account, cfg.User)
+		}
+		if err := config.ResolveUser(t.Context(), cfg, nil); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv(tc.override, "override")
+		cfg.User = "configured"
+		opts, account = localLogin(cfg)
+		if account != "" || cfg.User != "configured" || opts.AuthToken != "override" {
+			t.Fatal(tc.override)
+		}
+		t.Setenv(tc.override, "")
 	}
 }

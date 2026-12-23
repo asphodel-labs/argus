@@ -1377,3 +1377,52 @@ func TestQueueRefresh(t *testing.T) {
 		t.Fatal(got, f.calls)
 	}
 }
+
+func TestPRCachePageDepth(t *testing.T) {
+	g := newFakeGH()
+	p := New(g, Options{User: "me"})
+	scope := p.scopes[2]
+	g.totals[p.query(scope)] = 3 * gh.PageSize
+	ctx := context.Background()
+	p.refresh(ctx, t0)
+	<-p.Updates()
+	p.loadMore(ctx, t0, scope)
+	saved := (<-p.Updates()).Snapshot
+	p = New(g, Options{User: "me"})
+	if !p.RestoreDepth(saved) {
+		t.Fatal("depth")
+	}
+	g.searchErr = errors.New("last scope failed")
+	p.refresh(ctx, t0)
+	if u := <-p.Updates(); u.Err == nil || u.Snapshot != nil || p.snapshot != nil {
+		t.Fatal("published partial snapshot")
+	}
+	g.searchErr = nil
+	p.refresh(ctx, t0.Add(time.Minute))
+	u := <-p.Updates()
+	if u.Err != nil || len(u.Snapshot.Sections[2].PRs) != 2*gh.PageSize {
+		t.Fatalf("retry %+v", u)
+	}
+}
+
+func TestPRCachePartialQueue(t *testing.T) {
+	g := &queueGH{fakeGH: newFakeGH()}
+	g.reviewPRs = []model.PR{{ID: "a", BaseRef: "release"}}
+	p := New(g, Options{})
+	p.refresh(t.Context(), t0)
+	saved := (<-p.Updates()).Snapshot
+	p = New(g, Options{})
+	if !p.RestoreDepth(saved) {
+		t.Fatal("restore")
+	}
+	g.fail = true
+	p.refresh(t.Context(), t0)
+	if u := <-p.Updates(); u.Snapshot != nil || u.Err == nil {
+		t.Fatal("partial queue replaced saved snapshot")
+	}
+	g.fail = false
+	p.refresh(t.Context(), t0.Add(time.Minute))
+	if u := <-p.Updates(); u.Snapshot == nil || u.Snapshot.Queue == nil {
+		t.Fatal("retry failed")
+	}
+}

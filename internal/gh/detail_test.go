@@ -278,3 +278,25 @@ func TestPRDetailOtherErrors(t *testing.T) {
 		t.Errorf("HTTP err = %v, want HTTPError", err)
 	}
 }
+
+func TestPRCacheChecksQuery(t *testing.T) {
+	c, _ := newTestClient(t, func(req gqlRequest) reply {
+		if !strings.Contains(req.Query, "query PRChecks") || strings.Contains(req.Query, "reviews(") {
+			t.Fatal(req.Query)
+		}
+		return fixture(t, "detail_full.json")
+	})
+	full, _ := newTestClient(t, func(gqlRequest) reply { return fixture(t, "detail_full.json") })
+	pr, err := full.PRDetail(t.Context(), "acme", "api", 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roll, checks, err := c.PRChecks(t.Context(), pr)
+	if err != nil || roll != pr.Rollup || len(checks) == 0 || !reflect.DeepEqual(checks, pr.Checks) {
+		t.Fatalf("checks %+v %v", checks, err)
+	}
+	pr.HeadSHA = "superseded"
+	if _, _, err = c.PRChecks(t.Context(), pr); err == nil {
+		t.Fatal("accepted old checks")
+	}
+}

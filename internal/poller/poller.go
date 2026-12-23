@@ -185,6 +185,8 @@ func (p *Poller) readBranchQueue(ctx context.Context, now time.Time, group *Bran
 
 // Snapshot is the state of all sections after a refresh or a load more.
 type Snapshot struct {
+	// Pages is the requested depth in section order, independent of cursors.
+	Pages       []int
 	Queue       *QueueData // nil when unavailable
 	Sections    []Section
 	RefreshedAt time.Time
@@ -240,6 +242,7 @@ type Poller struct {
 
 	// The fields below belong to the Run goroutine.
 	state        map[Scope]*scopeState
+	restoring    bool
 	snapshot     *Snapshot
 	lastModified string
 	nextPoll     time.Time
@@ -291,6 +294,24 @@ func New(g GH, opts Options) *Poller {
 
 		prInterval: opts.PRPollInterval,
 	}
+}
+
+// RestoreDepth seeds the first search before Run. Only a complete live
+// search may install a pollable snapshot or pagination cursors.
+func (p *Poller) RestoreDepth(s *Snapshot) bool {
+	if len(s.Sections) != len(p.scopes) || len(s.Pages) != len(p.scopes) {
+		return false
+	}
+	for i, scope := range p.scopes {
+		if scope != s.Sections[i].Scope || s.Pages[i] < 1 || (!scope.paged() && s.Pages[i] != 1) {
+			return false
+		}
+	}
+	for i, scope := range p.scopes {
+		p.state[scope].pages = s.Pages[i]
+	}
+	p.restoring = true
+	return true
 }
 
 // Updates returns the channel of snapshots and errors. Run closes it when
@@ -679,6 +700,15 @@ func (p *Poller) refresh(ctx context.Context, now time.Time) {
 	p.lastRefresh = now
 
 	sections, rl, err := p.fetchAll(ctx)
+	if err == nil {
+		p.snapshot = &Snapshot{Sections: sections, RefreshedAt: now}
+		p.noteRateLimit(rl)
+		p.snapshot.Queue = p.readQueues(ctx, now)
+		if p.restoring && p.snapshot.Queue == nil {
+			p.snapshot = nil
+			err = errors.New("incomplete merge queue")
+		}
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return
@@ -694,9 +724,8 @@ func (p *Poller) refresh(ctx context.Context, now time.Time) {
 	p.lastSuccess = now
 	// The full refresh reads the PRs that wait for a single-PR refresh.
 	p.prDue = nil
-	p.snapshot = &Snapshot{Sections: sections, RefreshedAt: now}
-	p.noteRateLimit(rl)
-	p.sendSnapshot(ctx, now, nil)
+	p.restoring = false
+	p.publishSnapshot(ctx, now, nil)
 }
 
 // fetchAll reads every scope. A paged scope reads the page count that the
@@ -723,6 +752,9 @@ func (p *Poller) fetchAll(ctx context.Context) ([]Section, gh.RateLimit, error) 
 			return nil, rl, fmt.Errorf("%s: %w", s, err)
 		}
 		rl = res.RateLimit
+		if (!res.HasNextPage && res.IssueCount > len(res.PRs)) || (res.HasNextPage && (!s.paged() || res.EndCursor == "" || len(res.PRs) == 0)) {
+			return nil, rl, fmt.Errorf("%s: incomplete search results", s)
+		}
 		sections = append(sections, Section{Scope: s, PRs: res.PRs, Total: res.IssueCount})
 		states[s] = scopeState{pages: p.state[s].pages, cursor: res.EndCursor, hasNext: res.HasNextPage}
 	}
@@ -813,8 +845,16 @@ func (p *Poller) query(s Scope) string {
 // change it.
 func (p *Poller) sendSnapshot(ctx context.Context, now time.Time, changed []string) {
 	p.snapshot.Queue = p.readQueues(ctx, now)
+	p.publishSnapshot(ctx, now, changed)
+}
+
+func (p *Poller) publishSnapshot(ctx context.Context, now time.Time, changed []string) {
 	snap := *p.snapshot
 	snap.Changed = changed
+	snap.Pages = make([]int, len(snap.Sections))
+	for i, sec := range snap.Sections {
+		snap.Pages[i] = p.state[sec.Scope].pages
+	}
 	if p.pausedUntil.After(now) {
 		snap.PausedUntil = p.pausedUntil
 	}

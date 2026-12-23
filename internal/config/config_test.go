@@ -499,3 +499,11 @@ run = "true"`))
 		t.Fatal(err)
 	}
 }
+
+func TestPRCacheUnknownAccount(t *testing.T) {
+	for _, source := range []string{"default", "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", ""} {
+		if LocalAccount("github.com", source) != "" {
+			t.Fatal(source)
+		}
+	}
+}
