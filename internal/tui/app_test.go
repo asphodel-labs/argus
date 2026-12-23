@@ -875,22 +875,27 @@ func TestPaneMotions(t *testing.T) {
 		if end < 2 {
 			t.Fatalf("tab %v too short", tab)
 		}
+		back := end - 1
+		if tab == tabDiscussions {
+			// Down selects the final visible comment. Up returns to its predecessor.
+			back = d.items[len(d.items)-2].line
+		}
 		for _, step := range []struct {
 			k      string
 			offset int
-		}{{"up", 0}, {"j", 1}, {"down", 2}, {"k", 1}, {"up", 0}, {"G", end}, {"down", end}, {"k", end - 1}} {
+		}{{"up", 0}, {"j", 1}, {"down", 2}, {"k", 1}, {"up", 0}, {"G", end}, {"down", end}, {"k", back}} {
 			press(m, step.k)
 			if d.offset != step.offset || m.list.cursor != 2 || d.sel.ID != a.ID || m.focus != FocusDetail || d.tab != tab {
 				t.Fatalf("tab %v %s offset %d want %d cursor %d", tab, step.k, d.offset, step.offset, m.list.cursor)
 			}
 		}
 		press(m, "tab", "left", "l")
-		if d.offset != end-1 || d.tab != tab || m.focus != FocusDetail {
+		if d.offset != back || d.tab != tab || m.focus != FocusDetail {
 			t.Fatalf("reenter tab %v offset %d", tab, d.offset)
 		}
 		if tab != tabDiscussions {
 			press(m, "J", "K")
-			if d.offset != end-1 || d.cur != -1 {
+			if d.offset != back || d.cur != -1 {
 				t.Fatal("item jump outside Discussions")
 			}
 		}
@@ -922,7 +927,15 @@ func TestDiscussionKeysAndHints(t *testing.T) {
 	if msg := m.Status().Message(); msg != "select a discussion item with j" {
 		t.Fatal(msg)
 	}
-	env.press("j", "j", "j", "k")
+	env.press("j", "J")
+	if m.detail.cur != 1 {
+		t.Fatal("remapped down did not advance to the second folded item")
+	}
+	env.press("K")
+	if m.detail.cur != 0 {
+		t.Fatal("remapped up did not return to the first folded item")
+	}
+	env.press("j", "j", "k")
 	if m.detail.cur != 1 || m.detail.offset != 0 || !strings.HasPrefix(headerLine(t, m, "b.go"), "›") {
 		t.Fatal(detailText(m))
 	}
