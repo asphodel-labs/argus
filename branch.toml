@@ -5,4 +5,12 @@ created = "2026-12-23T07:23:59Z"
 base = "b1fc5c175d486d902b3a926110b1e9b836b5079c"
 status = "open"
 head = "b1fc5c175d486d902b3a926110b1e9b836b5079c"
+ready_head = "afaff404482886da732a38ebf2abe1a924907019"
 external_id = "difffold#01"
+
+[[revisions]]
+n = 1
+head = "afaff404482886da732a38ebf2abe1a924907019"
+base = "b1fc5c175d486d902b3a926110b1e9b836b5079c"
+time = "2026-12-23T07:27:57Z"
+desc = "686029847e3138f6"
