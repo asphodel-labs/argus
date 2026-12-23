@@ -22,7 +22,7 @@ func TestReplyBoxShowsThread(t *testing.T) {
 	if first < 0 || second < first || title < second || text < title {
 		t.Fatalf("the box is not under the thread:\n%s", got)
 	}
-	if !strings.Contains(got, "[ctrl+s] send") {
+	if !strings.Contains(got, "[ctrl+s] or [cmd+enter] send") {
 		t.Fatalf("the box has no key help:\n%s", got)
 	}
 	env.send(ctrlS)

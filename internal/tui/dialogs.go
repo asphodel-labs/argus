@@ -34,7 +34,7 @@ var errEmptyText = errors.New("type a text first")
 const textLines = 10
 
 // textDialog is a dialog with a text input: approve, comment, and reply.
-// enter adds a new line, ctrl+s sends, ctrl+e opens the text in the
+// enter adds a new line, ctrl+s or cmd+enter sends, ctrl+e opens the text in the
 // editor, and esc cancels. After the editor, the dialog shows the saved
 // text read-only, so the text keeps its tabs: the input changes a tab to
 // spaces. esc does not close
@@ -62,6 +62,10 @@ type textDialog struct {
 	cancel func() tea.Cmd
 }
 
+func isSubmitKey(msg tea.KeyPressMsg) bool {
+	return msg.String() == "ctrl+s" || (msg.Code == tea.KeyEnter && msg.Mod == tea.ModSuper)
+}
+
 func (d *textDialog) Update(msg tea.KeyPressMsg) (Dialog, tea.Cmd, bool) {
 	s := msg.String()
 	if d.sending {
@@ -74,8 +78,8 @@ func (d *textDialog) Update(msg tea.KeyPressMsg) (Dialog, tea.Cmd, bool) {
 	if s == "esc" || s == "ctrl+c" {
 		return d, nil, false
 	}
-	switch s {
-	case "ctrl+s":
+	switch {
+	case isSubmitKey(msg):
 		text := strings.TrimSpace(d.current())
 		if text == "" && !d.optional {
 			d.err = errEmptyText
@@ -83,7 +87,7 @@ func (d *textDialog) Update(msg tea.KeyPressMsg) (Dialog, tea.Cmd, bool) {
 		}
 		d.sending, d.err = true, nil
 		return d, d.submit(d, text), true
-	case "ctrl+e":
+	case s == "ctrl+e":
 		return d, openEditor(d, d.current()), true
 	}
 	if d.fromEditor {
@@ -118,7 +122,7 @@ func (d *textDialog) input() *textarea.Model {
 // value returns the text of the input.
 func (d *textDialog) value() string { return d.input().Value() }
 
-// current returns the text that ctrl+s sends: the editor text after the
+// current returns the text to submit: the editor text after the
 // editor, else the input text.
 func (d *textDialog) current() string {
 	if d.fromEditor {
@@ -188,11 +192,11 @@ func (d *textDialog) footer(width int) []string {
 	case d.sending:
 		lines = append(lines, "Sending…")
 	case d.fromEditor:
-		lines = append(lines, "[ctrl+s] send  [ctrl+e] edit again  [esc] cancel")
+		lines = append(lines, "[ctrl+s] or [cmd+enter] send  [ctrl+e] edit again  [esc] cancel")
 	case d.optional:
-		lines = append(lines, "[ctrl+s] send (text is optional)  [ctrl+e] editor  [esc] cancel")
+		lines = append(lines, "[ctrl+s] or [cmd+enter] send (text is optional)  [ctrl+e] editor  [esc] cancel")
 	default:
-		lines = append(lines, "[ctrl+s] send  [enter] new line  [ctrl+e] editor  [esc] cancel")
+		lines = append(lines, "[ctrl+s] or [cmd+enter] send  [enter] new line  [ctrl+e] editor  [esc] cancel")
 	}
 	return lines
 }
