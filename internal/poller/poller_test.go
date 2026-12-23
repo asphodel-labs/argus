@@ -1426,3 +1426,31 @@ func TestPRCachePartialQueue(t *testing.T) {
 		t.Fatal("retry failed")
 	}
 }
+
+func TestFollowUpSingleRefresh(t *testing.T) {
+	for _, only := range []bool{false, true} {
+		for _, state := range []string{"CLOSED", "MERGED"} {
+			old := model.PR{ID: "p", State: "OPEN", FollowUp: true, FollowUpOnly: only}
+			fresh := model.PR{ID: "p", State: "OPEN", Title: "changed"}
+			p := Poller{snapshot: &Snapshot{Sections: []Section{
+				{Scope: Scope{Kind: ScopeNeedsReview}, Total: 1, PRs: []model.PR{old}},
+				{Scope: Scope{Kind: ScopeOrg}, Total: 1, PRs: []model.PR{fresh}},
+			}}}
+			review, org := &p.snapshot.Sections[0], &p.snapshot.Sections[1]
+			p.replacePR("p", fresh)
+			if !review.PRs[0].FollowUp || review.PRs[0].Title != "changed" || org.PRs[0].FollowUp {
+				t.Fatal(p.snapshot)
+			}
+			fresh.FollowUpChecked = true
+			p.replacePR("p", fresh)
+			if review.Total != len(review.PRs) || (review.Total == 0) != only || (!only && review.PRs[0].FollowUp) || org.Total != 1 {
+				t.Fatal(p.snapshot)
+			}
+			fresh.State = state
+			p.replacePR("p", fresh)
+			if review.Total+org.Total+len(review.PRs)+len(org.PRs) != 0 {
+				t.Fatal(p.snapshot)
+			}
+		}
+	}
+}
