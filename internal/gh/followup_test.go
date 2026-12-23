@@ -10,8 +10,8 @@ import (
 )
 
 func TestFollowUpSearch(t *testing.T) {
-	const base = `"state":"OPEN","author":{"login":"dev"},"history":{"nodes":[{"author":{"login":"me"},"state":"COMMENTED","submittedAt":"2026-01-02T00:00:00Z"}]}`
-	const commit = `"commits":{"nodes":[{"commit":{"committedDate":"2026-01-03T00:00:00Z"}}]}`
+	const base = `"state":"OPEN","author":{"login":"dev"},"history":{"nodes":[{"author":{"login":"me"},"state":"COMMENTED","submittedAt":"2026-01-02T00:00:00Z","commit":{"oid":"old"}}]}`
+	const commit = `"headRefOid":"new","commits":{"nodes":[{"commit":{"committedDate":"2026-01-01T00:00:00Z"}}]}`
 	const thread = `"discussions":{"nodes":[{"id":"thread","comments":{"nodes":[{"author":{"login":"me"},"createdAt":"2026-01-01T00:00:00Z"}],"pageInfo":{"hasNextPage":true,"endCursor":"comment"}}}]}`
 	handle := func(req gqlRequest) reply {
 		nodes, page := "", ""
@@ -109,19 +109,20 @@ func TestFollowUpCycles(t *testing.T) {
 
 func TestFollowUpSummaryCommit(t *testing.T) {
 	const review = `{"author":{"login":"me"},"state":"CHANGES_REQUESTED","submittedAt":"2026-01-02T00:00:00Z","commit":{"oid":"old"}}`
-	const reset = `,{"author":{"login":"me"},"state":"COMMENTED","submittedAt":"2026-01-04T00:00:00Z"}`
+	const reset = `,{"author":{"login":"me"},"state":"COMMENTED","submittedAt":"2026-01-04T00:00:00Z","commit":{"oid":"new"}}`
 	for _, tc := range []struct {
 		day, head, extra string
 		due              bool
 	}{
-		{"01", "new", "", false},
-		{"02", "new", "", false},
+		// Created locally before review, then pushed after submission.
+		{"01", "new", "", true},
+		{"02", "new", "", true},
 		{"03", "old", "", false},
 		{"03", "new", "", true},
 		{"03", "new", reset, false},
 	} {
 		c, _ := newTestClient(t, func(req gqlRequest) reply {
-			if !strings.Contains(req.Query, "history: reviews") || !strings.Contains(req.Query, "committedDate") {
+			if !strings.Contains(req.Query, "history: reviews") || !strings.Contains(req.Query, "commit { oid }") || !strings.Contains(req.Query, "headRefOid") {
 				t.Fatal(req.Query)
 			}
 			return reply{200, `{"data":{"viewer":{"login":"me"},"repository":{"pullRequest":{

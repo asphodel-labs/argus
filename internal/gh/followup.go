@@ -99,9 +99,14 @@ func (c *Client) withFollowUp(ctx context.Context, n prSummaryJSON, viewer strin
 	if last.State != "COMMENTED" && last.State != "CHANGES_REQUESTED" {
 		return pr, nil
 	}
-	sameHead := last.Commit.OID != "" && last.Commit.OID == pr.HeadSHA
-	if !sameHead && len(n.Commits.Nodes) > 0 && n.Commits.Nodes[0].Commit.CommittedDate.After(last.SubmittedAt) {
-		pr.FollowUp = true
+	// A commit can be created before review and pushed afterward. Compare
+	// revisions whenever possible. GitHub can omit the review's commit.
+	if last.Commit.OID != "" && pr.HeadSHA != "" {
+		pr.FollowUp = last.Commit.OID != pr.HeadSHA
+	} else if len(n.Commits.Nodes) > 0 {
+		pr.FollowUp = n.Commits.Nodes[0].Commit.CommittedDate.After(last.SubmittedAt)
+	}
+	if pr.FollowUp {
 		return pr, nil
 	}
 	if pr.Author.Login == "" {
