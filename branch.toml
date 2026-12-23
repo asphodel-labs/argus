@@ -3,9 +3,11 @@ name = "cm/reviewrun-01"
 author = "CM"
 created = "2026-12-23T12:36:09Z"
 base = "dd316927dec3c3e67af838bb3da5247c0e0e1dc8"
-status = "open"
-head = "dd316927dec3c3e67af838bb3da5247c0e0e1dc8"
+status = "merged"
+head = "74b0bcdd016d6afbe500b68e6082863a7a773e8f"
 ready_head = "74b0bcdd016d6afbe500b68e6082863a7a773e8f"
+merged_as = "ed2d3271846ac746add6ae59ddc76ed6a9d41713"
+merged_by = "CM <cm@localhost>"
 external_id = "reviewrun#01"
 
 [[revisions]]
