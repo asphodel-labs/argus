@@ -157,23 +157,52 @@ func TestFollowUpSummaryCommit(t *testing.T) {
 }
 
 func TestFollowUpMembership(t *testing.T) {
+	const team = `{"requestedReviewer":{"__typename":"Team"}}`
+	const direct = `{"requestedReviewer":{"__typename":"User","login":"ME"}}`
+	const assigned = `{"login":"Me"}`
 	for _, tc := range []struct {
-		fields string
-		only   bool
+		name, assignee, requests string
+		search                   []string
+		only, wantErr            bool
 	}{
-		{`"assignees":{"nodes":[{"login":"Me"}]}`, false},
-		{`"reviewRequests":{"nodes":[{"requestedReviewer":{"login":"ME"}}]}`, false},
-		{`"assignees":{"nodes":[{"login":"other"}]},"reviewRequests":{"nodes":[{"requestedReviewer":{}}]}`, true},
+		{name: "assigned", assignee: assigned},
+		{name: "direct", requests: direct},
+		{name: "assigned and team", assignee: assigned, requests: team},
+		{name: "team and direct", requests: team + "," + direct},
+		{name: "other user", requests: `{"requestedReviewer":{"__typename":"User","login":"other"}}`, only: true},
+		{name: "viewer team", requests: team, search: []string{`{"nodes":[{"id":"p"}]}`}},
+		{name: "child team member on second page", requests: team, search: []string{
+			`{"issueCount":2,"nodes":[{"id":"other"}],"pageInfo":{"hasNextPage":true,"endCursor":"next"}}`,
+			`{"issueCount":2,"nodes":[{"id":"p"}]}`,
+		}},
+		{name: "other team", assignee: `{"login":"other"}`, requests: team, search: []string{`{"nodes":[{"id":"other"}]}`}, only: true},
+		{name: "failed search", requests: team, search: []string{""}, wantErr: true},
+		{name: "missing search", requests: team, search: []string{"null"}, wantErr: true},
+		{name: "incomplete search", requests: team, search: []string{`{"issueCount":1,"nodes":[]}`}, wantErr: true},
 	} {
-		c, _ := newTestClient(t, func(req gqlRequest) reply {
-			if !strings.Contains(req.Query, "assignees(") || !strings.Contains(req.Query, "reviewRequests(") {
-				t.Fatal(req.Query)
+		t.Run(tc.name, func(t *testing.T) {
+			page := 0
+			c, ft := newTestClient(t, func(req gqlRequest) reply {
+				if q := req.Variables["q"]; q != nil {
+					if q != QueryReviewRequested+" repo:a/b" || page >= len(tc.search) || (page == 1 && req.Variables["after"] != "next") {
+						t.Fatalf("unexpected search %v", req.Variables)
+					}
+					body := tc.search[page]
+					page++
+					if body == "" {
+						return reply{200, `{"errors":[{"message":"unavailable"}]}`}
+					}
+					return reply{200, `{"data":{"search":` + body + `}}`}
+				}
+				if !strings.Contains(req.Query, "assignees(") || !strings.Contains(req.Query, "reviewRequests(") || !strings.Contains(req.Query, "requestedReviewer { __typename") {
+					t.Fatal(req.Query)
+				}
+				return reply{200, `{"data":{"viewer":{"login":"me"},"repository":{"pullRequest":{"id":"p","state":"OPEN","assignees":{"nodes":[` + tc.assignee + `]},"reviewRequests":{"nodes":[` + tc.requests + `]}}}}}`}
+			})
+			pr, _, err := c.PRSummary(context.Background(), model.Repo{Owner: "a", Name: "b"}, 1)
+			if (err != nil) != tc.wantErr || (!tc.wantErr && !pr.FollowUpChecked) || pr.FollowUpOnly != tc.only || len(ft.requests()) != 1+len(tc.search) {
+				t.Fatalf("only=%v checked=%v requests=%d error=%v", pr.FollowUpOnly, pr.FollowUpChecked, len(ft.requests()), err)
 			}
-			return reply{200, `{"data":{"viewer":{"login":"me"},"repository":{"pullRequest":{"id":"p","state":"OPEN",` + tc.fields + `}}}}`}
 		})
-		pr, _, err := c.PRSummary(context.Background(), model.Repo{Owner: "a", Name: "b"}, 1)
-		if err != nil || !pr.FollowUpChecked || pr.FollowUpOnly != tc.only {
-			t.Fatalf("%+v: %+v %v", tc, pr, err)
-		}
 	}
 }

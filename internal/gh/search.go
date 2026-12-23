@@ -91,7 +91,7 @@ var prSummaryQuery = `query PRSummary($owner: String!, $repo: String!, $number: 
     pullRequest(number: $number) {
         ` + prSummaryFields + followUpFields + `
         assignees(first: 100) { ` + pageFields + ` nodes { login } }
-        reviewRequests(first: 100) { ` + pageFields + ` nodes { ` + requestedUserFields + ` } }
+        reviewRequests(first: 100) { ` + pageFields + ` nodes { ` + requestedReviewerFields + ` } }
     }
   }
 }`
@@ -178,13 +178,13 @@ func (s *stackJSON) stack(position int) model.Stack {
 	return out
 }
 
-const requestedUserFields = "requestedReviewer { ... on User { login } }"
+const requestedReviewerFields = "requestedReviewer { __typename ... on User { login } }"
 
-type reviewRequestUser struct{ RequestedReviewer actorJSON }
+type reviewRequestJSON struct{ RequestedReviewer actorJSON }
 
 type prSummaryJSON struct {
 	Assignees      historyPage[actorJSON]
-	ReviewRequests historyPage[reviewRequestUser]
+	ReviewRequests historyPage[reviewRequestJSON]
 	followUpHistory
 	ID             string     `json:"id"`
 	Number         int        `json:"number"`
@@ -317,7 +317,7 @@ func (p prSummaryJSON) pr() model.PR {
 type searchResponse struct {
 	Viewer    actorJSON
 	RateLimit rateLimitJSON `json:"rateLimit"`
-	Search    struct {
+	Search    *struct {
 		IssueCount int `json:"issueCount"`
 		PageInfo   struct {
 			EndCursor   *string `json:"endCursor"`
@@ -341,6 +341,9 @@ func (c *Client) Search(ctx context.Context, q string, first int, after string) 
 	var resp searchResponse
 	if err := c.query(ctx, "search "+strconv.Quote(q), query, vars, &resp); err != nil {
 		return SearchResult{}, err
+	}
+	if resp.Search == nil {
+		return SearchResult{}, fmt.Errorf("missing search results for %q", q)
 	}
 	res := SearchResult{
 		IssueCount:  resp.Search.IssueCount,
@@ -400,10 +403,37 @@ func (c *Client) PRSummary(ctx context.Context, repo model.Repo, number int) (mo
 	if err != nil {
 		return pr, rl, err
 	}
-	requests, err := readHistory(ctx, c, n.ID, "PullRequest", "reviewRequests", requestedUserFields, n.ReviewRequests, &rl)
-	pr.FollowUpOnly = !slices.ContainsFunc(assignees, func(a actorJSON) bool { return strings.EqualFold(a.Login, viewer) }) &&
-		!slices.ContainsFunc(requests, func(r reviewRequestUser) bool { return strings.EqualFold(r.RequestedReviewer.Login, viewer) })
-	return pr, rl, err
+	if slices.ContainsFunc(assignees, func(a actorJSON) bool { return strings.EqualFold(a.Login, viewer) }) {
+		return pr, rl, nil
+	}
+	requests, err := readHistory(ctx, c, n.ID, "PullRequest", "reviewRequests", requestedReviewerFields, n.ReviewRequests, &rl)
+	if err != nil {
+		return pr, rl, err
+	}
+	hasTeam := false
+	for _, request := range requests {
+		reviewer := request.RequestedReviewer
+		if strings.EqualFold(reviewer.Login, viewer) {
+			return pr, rl, nil
+		}
+		if reviewer.Typename == "Team" {
+			hasTeam = true
+		}
+	}
+	if hasTeam {
+		// Let GitHub resolve team membership (including child teams) just
+		// as it does for the full Needs my review search.
+		result, err := c.SearchAll(ctx, QueryReviewRequested+" repo:"+repo.FullName())
+		if err != nil {
+			return pr, rl, err
+		}
+		rl = result.RateLimit
+		if slices.ContainsFunc(result.PRs, func(candidate model.PR) bool { return candidate.ID == pr.ID }) {
+			return pr, rl, nil
+		}
+	}
+	pr.FollowUpOnly = true
+	return pr, rl, nil
 }
 
 // SearchPRs returns the PRs of the first page of the search query q, with
