@@ -20,6 +20,15 @@ func literalKey(msg tea.KeyPressMsg) string {
 // Only normal mode calls this. Keep the original associated text for
 // dialogs and composers, and for bindings outside navigation.
 func feedNavigation(keys *keymap.Engine, msg tea.KeyPressMsg) keymap.Result {
+	// ReportAllKeysAsEscapeCodes sends modifiers as separate presses.
+	// Keep the pending sequence and its timer until the next real key.
+	switch msg.Code {
+	case tea.KeyLeftShift, tea.KeyRightShift, tea.KeyLeftCtrl, tea.KeyRightCtrl,
+		tea.KeyLeftAlt, tea.KeyRightAlt, tea.KeyLeftMeta, tea.KeyRightMeta,
+		tea.KeyLeftSuper, tea.KeyRightSuper, tea.KeyLeftHyper, tea.KeyRightHyper,
+		tea.KeyIsoLevel3Shift, tea.KeyIsoLevel5Shift, tea.KeyCapsLock, tea.KeyNumLock, tea.KeyScrollLock:
+		return keymap.Result{}
+	}
 	base := msg.BaseCode
 	msg.BaseCode = 0
 	modified := msg.Mod&(tea.ModCtrl|tea.ModAlt|tea.ModMeta|tea.ModSuper|tea.ModHyper) != 0
@@ -32,6 +41,11 @@ func feedNavigation(keys *keymap.Engine, msg tea.KeyPressMsg) keymap.Result {
 		ch, _ = utf8.DecodeRuneInString(msg.Text)
 	}
 	if base == 0 {
+		// A period can also be the Russian slash key. Prefer a bound
+		// literal when the terminal gives us no physical position.
+		if ch == '.' && keys.HasBinding(literal) {
+			return keys.FeedLayout(literal, literal)
+		}
 		base = russianBase[unicode.ToLower(ch)]
 		if base == 0 && msg.Text == "" && msg.Mod&tea.ModShift != 0 && ch >= '!' && ch <= '~' {
 			base = ch
