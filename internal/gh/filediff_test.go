@@ -1,6 +1,7 @@
 package gh
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -46,6 +47,8 @@ func TestPRFileDiff(t *testing.T) {
 		name, status, previous, fail, want string
 		binary                             bool
 	}{
+		{"symlink", "modified", "", "", "-first.txt", false},
+		{"missing blob", "modified", "", "missing", "load merge base", false},
 		{"modified", "modified", "", "", "-before\n+after", false},
 		{"rename", "renamed", "old #.txt", "", "-before\n+after", false},
 		{"addition", "added", "", "", "+after", false},
@@ -76,14 +79,45 @@ func TestPRFileDiff(t *testing.T) {
 					fmt.Fprint(w, `{"merge_base_commit":{"sha":"fork"}}`)
 					return
 				}
-				ref := r.URL.Query().Get("ref")
-				seen <- ref
-				name := "dir/a?.txt"
-				if ref == "fork" && tc.previous != "" {
-					name = tc.previous
+				if tc.name == "symlink" && strings.Contains(r.URL.Path, "/contents/") {
+					// The Contents endpoint follows both links to identical target bytes.
+					fmt.Fprintln(w, "same target contents")
+					return
 				}
-				if r.URL.Path != "/repos/acme/api/contents/"+name || !strings.Contains(r.Header.Get("Accept"), "raw") {
+				if r.URL.Path == "/graphql" {
+					var req struct {
+						Query     string
+						Variables map[string]string
+					}
+					if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+						t.Error(err)
+						http.Error(w, "bad query", 400)
+						return
+					}
+					ref, name, _ := strings.Cut(req.Variables["expression"], ":")
+					wantName := "dir/a?.txt"
+					if ref == "fork" && tc.previous != "" {
+						wantName = tc.previous
+					}
+					if name != wantName || req.Variables["owner"] != "acme" || req.Variables["repo"] != "api" || !strings.Contains(req.Query, "... on Blob") {
+						t.Errorf("unexpected lookup %+v", req)
+					}
+					w.Header().Set("Content-Type", "application/json")
+					if tc.fail == "missing" {
+						fmt.Fprint(w, `{"data":{"repository":{"object":null}}}`)
+						return
+					}
+					fmt.Fprintf(w, `{"data":{"repository":{"object":{"oid":"blob-%s"}}}}`, ref)
+					return
+				}
+				ref, ok := strings.CutPrefix(r.URL.Path, "/repos/acme/api/git/blobs/blob-")
+				if !ok || !strings.Contains(r.Header.Get("Accept"), "raw") {
 					t.Errorf("unexpected request %s", r.URL)
+				}
+				seen <- ref
+				if tc.name == "symlink" {
+					fmt.Fprint(w, map[string]string{"fork": "first.txt", "tip": "second.txt"}[ref])
+					return
 				}
 				if ref == tc.fail {
 					http.Error(w, "missing", 404)
@@ -112,6 +146,9 @@ func TestPRFileDiff(t *testing.T) {
 			}
 			if err != nil || binary != tc.binary || !strings.Contains(got, tc.want) || !binary && !strings.HasPrefix(got, "@@") {
 				t.Fatal(got, binary, err)
+			}
+			if tc.name == "symlink" && !strings.Contains(got, "+second.txt") {
+				t.Fatal(got)
 			}
 			close(seen)
 			var calls []string

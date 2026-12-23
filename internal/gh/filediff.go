@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
+
 	"strings"
 	"unicode/utf8"
 
@@ -40,7 +40,7 @@ func (c *Client) PRFileDiff(ctx context.Context, pr model.PR, f model.ChangedFil
 			name = f.PreviousFilename
 		}
 		var err error
-		old, err = c.fileVersion(ctx, root, name, comparison.MergeBase.SHA)
+		old, err = c.fileVersion(ctx, pr.Repo, name, comparison.MergeBase.SHA)
 		if err != nil {
 			return "", false, fmt.Errorf("load merge base: %w", err)
 		}
@@ -50,7 +50,7 @@ func (c *Client) PRFileDiff(ctx context.Context, pr model.PR, f model.ChangedFil
 	}
 	if f.Status != "removed" {
 		var err error
-		head, err = c.fileVersion(ctx, root, f.Filename, pr.HeadSHA)
+		head, err = c.fileVersion(ctx, pr.Repo, f.Filename, pr.HeadSHA)
 		if err != nil {
 			return "", false, fmt.Errorf("load head: %w", err)
 		}
@@ -66,12 +66,33 @@ func (c *Client) PRFileDiff(ctx context.Context, pr model.PR, f model.ChangedFil
 
 func binaryContent(s string) bool { return strings.ContainsRune(s, 0) || !utf8.ValidString(s) }
 
-func (c *Client) fileVersion(ctx context.Context, root, name, sha string) (string, error) {
-	parts := strings.Split(name, "/")
-	for i, p := range parts {
-		parts[i] = url.PathEscape(p)
+const fileBlobQuery = `query($owner: String!, $repo: String!, $expression: String!) {
+  repository(owner: $owner, name: $repo) {
+    object(expression: $expression) {
+      ... on Blob { oid }
+    }
+  }
+}`
+
+// Resolve the Git tree entry at revision:path. The Contents endpoint can
+// follow a symlink, while its Git blob holds the link target itself.
+func (c *Client) fileVersion(ctx context.Context, repo model.Repo, name, sha string) (string, error) {
+	vars := map[string]any{"owner": repo.Owner, "repo": repo.Name, "expression": sha + ":" + name}
+	var respData struct {
+		Repository struct {
+			Object struct {
+				OID string `json:"oid"`
+			}
+		}
 	}
-	path := root + "/contents/" + strings.Join(parts, "/") + "?ref=" + url.QueryEscape(sha)
+	if err := c.query(ctx, "resolve file blob", fileBlobQuery, vars, &respData); err != nil {
+		return "", err
+	}
+	oid := respData.Repository.Object.OID
+	if oid == "" {
+		return "", fmt.Errorf("no Git blob for %s at %s", name, sha)
+	}
+	path := "repos/" + repo.FullName() + "/git/blobs/" + oid
 	ctx = withHeaders(ctx, http.Header{"Accept": {"application/vnd.github.raw+json"}})
 	resp, err := c.rest.RequestWithContext(ctx, http.MethodGet, path, nil)
 	if err != nil {
