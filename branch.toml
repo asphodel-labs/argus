@@ -1,0 +1,8 @@
+format = 1
+name = "cm/followup-01"
+author = "CM"
+created = "2026-12-23T22:28:45Z"
+base = "f2afe2c4c09203a27691ad6fb14fa93b7bd365f5"
+status = "open"
+head = "f2afe2c4c09203a27691ad6fb14fa93b7bd365f5"
+external_id = "followup#01"
