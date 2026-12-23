@@ -1500,9 +1500,11 @@ func (teamReviewTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	w := httptest.NewRecorder()
 	w.Header().Set("Content-Type", "application/json")
 	// The same PR is returned by the repository-scoped review search.
-	fmt.Fprint(w, `{"data":{"viewer":{"login":"me"},"repository":{"pullRequest":{
+	if _, err := fmt.Fprint(w, `{"data":{"viewer":{"login":"me"},"repository":{"pullRequest":{
 		"id":"p","state":"OPEN","title":"changed","reviewRequests":{"nodes":[{"requestedReviewer":{"__typename":"Team"}}]}
-	}},"search":{"issueCount":1,"nodes":[{"id":"p"}]}}}`)
+	}},"search":{"issueCount":1,"nodes":[{"id":"p"}]}}}`); err != nil {
+		return nil, err
+	}
 	return w.Result(), nil
 }
 
