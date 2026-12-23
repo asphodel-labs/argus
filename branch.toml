@@ -5,4 +5,12 @@ created = "2026-12-23T08:45:42Z"
 base = "dd1c17b7d6c45115195a5a4898826221b8524ec2"
 status = "open"
 head = "dd1c17b7d6c45115195a5a4898826221b8524ec2"
+ready_head = "c884cb45a642b4a3b18275355b1a3447eb234ad1"
 external_id = "cmdenter#01"
+
+[[revisions]]
+n = 1
+head = "c884cb45a642b4a3b18275355b1a3447eb234ad1"
+base = "dd1c17b7d6c45115195a5a4898826221b8524ec2"
+time = "2026-12-23T08:48:18Z"
+desc = "5566531c768f5f9a"
