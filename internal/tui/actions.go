@@ -403,7 +403,7 @@ func (m *Model) rerun(pr model.PR, failedOnly bool) tea.Cmd {
 func (m *Model) currentItem() (detailItem, bool) {
 	d := &m.detail
 	d.layout()
-	if d.cur < 0 || d.cur >= len(d.items) {
+	if d.tab != tabDiscussions || d.cur < 0 || d.cur >= len(d.items) {
 		return detailItem{}, false
 	}
 	return d.items[d.cur], true

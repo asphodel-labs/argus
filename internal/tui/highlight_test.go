@@ -52,7 +52,7 @@ func TestOverviewChangesHighlightCutLine(t *testing.T) {
 	det.files[1] = []model.ChangedFile{{Filename: "file.go", Patch: "@@ -1 +1,2 @@\n+var s = `" + strings.Repeat("x", 5000) + "`\n func after() {}"}}
 	m := newDetailModel(t, det, fixedNow, detailSnapshot(pr))
 	run(m, m.openPR(pr))
-	m.detail.setSize(40, 11)
+	m.detail.setSize(40, 6)
 	m.detail.layout()
 	last := m.detail.lines[len(m.detail.lines)-1]
 	if !strings.Contains(overviewLines(m), "more characters") || !strings.Contains(last, "38;2;255;123;114mfunc") {

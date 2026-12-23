@@ -1027,3 +1027,30 @@ func TestShortAndEmptyPaneMotions(t *testing.T) {
 		}
 	}
 }
+
+func TestOverviewChangesRemapped(t *testing.T) {
+	m, _ := overviewFilesModel(t)
+	km, err := keymap.Parse("keymap.toml", []byte(`[normal]
+"j" = "next_item"
+"k" = "prev_item"
+"x" = "toggle_fold"
+"y" = "select"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.keys = keymap.NewEngine(km)
+	help := map[string]string{}
+	for _, line := range m.helpSections()[0].Lines {
+		for _, k := range strings.Fields(line.Keys) {
+			help[k] = line.Desc
+		}
+	}
+	if help["j"] != "Next file" || help["k"] != "Previous file" || help["x"] != "Fold or open file" || help["y"] != "Fold or open file" {
+		t.Fatal(help)
+	}
+	press(m, "j", "j", "x", "k", "y")
+	if got := overviewLines(m); !strings.Contains(got, "›▸ --- /dev/null") || !strings.Contains(got, "▸ --- a/gone.go") {
+		t.Fatal(got)
+	}
+}
