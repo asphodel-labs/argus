@@ -5,4 +5,12 @@ created = "2026-12-23T21:44:22Z"
 base = "1dd3c8e658a6ff780fef0c498df711aa7dd0001e"
 status = "open"
 head = "1dd3c8e658a6ff780fef0c498df711aa7dd0001e"
+ready_head = "6d2662b3436d41db6769b12c4b4635d43236e672"
 external_id = "diffwrap#01"
+
+[[revisions]]
+n = 1
+head = "6d2662b3436d41db6769b12c4b4635d43236e672"
+base = "1dd3c8e658a6ff780fef0c498df711aa7dd0001e"
+time = "2026-12-23T21:48:32Z"
+desc = "a0660991a98b6dde"
