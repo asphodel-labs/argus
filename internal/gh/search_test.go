@@ -124,6 +124,9 @@ func TestSearchOnePage(t *testing.T) {
 		t.Fatalf("PRs = %d, want 1", len(res.PRs))
 	}
 	pr := res.PRs[0]
+	if !strings.Contains(reqs[0].Query, "baseRefOid") || pr.BaseSHA != "base" {
+		t.Fatal("missing search base revision")
+	}
 	if pr.Author != (model.Actor{}) {
 		t.Errorf("null author = %+v, want empty", pr.Author)
 	}
@@ -339,12 +342,32 @@ func TestNeedsMyReviewMerge(t *testing.T) {
 	}
 }
 
+func TestNeedsMyReviewIncomplete(t *testing.T) {
+	for _, q := range []string{QueryReviewRequested, QueryAssigned} {
+		for _, body := range []string{
+			`{"issueCount":2,"nodes":[{"id":"one"}]}`,
+			`{"issueCount":1,"nodes":[{"id":"one"}],"pageInfo":{"hasNextPage":true}}`,
+			`{"issueCount":2,"nodes":[{"id":"one"},{"id":"one"}]}`,
+		} {
+			c, _ := newTestClient(t, func(req gqlRequest) reply {
+				if req.Variables["q"] == q {
+					return reply{status: http.StatusOK, body: `{"data":{"search":` + body + `}}`}
+				}
+				return fixture(t, "search_assigned.json")
+			})
+			if _, err := c.NeedsMyReview(t.Context()); err == nil || !strings.Contains(err.Error(), "incomplete search") {
+				t.Fatalf("%s %s: %v", q, body, err)
+			}
+		}
+	}
+}
+
 func TestNeedsMyReviewError(t *testing.T) {
 	c, _ := newTestClient(t, func(req gqlRequest) reply {
 		if req.Variables["q"] == QueryAssigned {
 			return reply{status: http.StatusUnauthorized, body: `{"message": "Bad credentials"}`}
 		}
-		return fixture(t, "search_page2.json")
+		return fixture(t, "search_assigned.json")
 	})
 
 	if _, err := c.NeedsMyReview(context.Background()); err == nil {
