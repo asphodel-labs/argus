@@ -421,6 +421,7 @@ A command other than `:q` and `:queue` acts on the PR in the detail pane. The PR
 | `:draft` | Convert the PR to a draft. A draft PR shows "already a draft". |
 | `:ready` | Mark the draft PR ready for review. A PR that is not a draft shows "already ready". |
 | `:close` | Close the PR without a merge. A PR that is not open shows "the PR is not open". |
+| `:review <agent> <mode>` | Review the opened PR with `claude`, `pi` or `codex` in `full`, `quick` or `interactive` mode. |
 | `:merge force` | Merge the PR and override the branch protection requirements (BLOCKED or BEHIND). The dialog shows a warning and never enables auto-merge. GitHub allows the merge only if you can bypass the requirements. |
 | `:queue` | Show [merge queues](#merge-queues). Scroll with `j`/`k` or the arrow keys and press `esc` to return to the selected PR. |
 | `:q` | Quit argus. If a dialog has unsent text, argus asks before it quits. |
@@ -595,12 +596,13 @@ The PR author controls the files of the worktree. So argus runs each git command
 - argus trusts a mise config file of the worktree (`mise.toml`, `mise.*.toml`, `.tool-versions`) only if the PR does not change it. argus compares the file with the merge base of the base branch and the PR head. It removes the trust from a changed file. argus skips this step if mise is not installed.
 - claude loads only your user settings and starts no MCP server, so the `.claude/settings.json` and `.mcp.json` of the PR do not apply. The `CLAUDE.md` and the `.claude/commands` of the PR still reach claude.
 
+`:review <agent> <mode>` uses the same worktree and session checks as `p`. Both arguments are required. For example, `:review codex quick` starts Codex with the single prompt `/pr <url> quick`. The chosen agent must be on your PATH. A custom command named `review` still runs with bare `:review`.
+
 `argus pr [-agent claude|pi|codex] [-mode <mode>] <url>` opens a review from a shell or script.
 
 - The default is `-agent claude`. Use `-agent pi` or `-agent codex` to start Pi or Codex interactively with a plain-language request to review the PR URL. Install the selected executable on your PATH. Pi and Codex receive only the prompt.
-
 - The link must be `https://github.com/<owner>/<repo>/pull/<n>`. argus refuses any other text.
-- `-mode` adds the review mode to the prompt, for example `-mode interactive` sends `/pr <url> interactive`. Without `-mode`, `/pr` asks. For Pi and Codex, the prompt requests the specified mode or leaves it out. Use only letters, digits, underscores and hyphens for the mode.
+- `-mode` adds the review mode to the prompt. For example, `-mode interactive` sends Claude `/pr <url> interactive` or asks Pi or Codex for an interactive review. Without `-mode`, Claude's `/pr` asks for a mode and Pi and Codex receive no mode. Use only letters, digits, underscores and hyphens for the mode.
 - The command does not need to run in agterm. The new session does not take the focus.
 - If a session for the PR is open already, the command prints a message and exits with code 0.
 - If the repository has no clone, the command stops with an error. Open argus and press `p` to clone it.
