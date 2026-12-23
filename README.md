@@ -318,13 +318,13 @@ The detail pane folds each thread, PR comment, and review to one line:
 
 ```
 ›▸ internal/gh/detail.go:93  ● · 3 comments · alice 2h ago: Use originalLine here
- ▸ cmd/argus/main.go:40 · outdated  ✓ resolved · 1 comment · bob 3d ago: Done.
+ ▸ cmd/argus/main.go:40 · outdated  ✓ Resolved · 1 comment · bob 3d ago: Done.
  ▸ carol commented · 1d ago: Looks good.
 ```
 
 - A thread line shows the location, the state, the comment count, and the author, the age, and the first line of the last comment. `●` is an unresolved thread. `●` has the `reply` color when the last comment is not yours.
 - An outdated thread shows the line where it started and `outdated`.
-- Unresolved threads come first, then resolved threads.
+- Unresolved threads come first. Resolved threads show `✓ Resolved` with a muted header and muted author names.
 - An open thread shows the last 4 lines of its diff hunk, then its comments.
 - `Threads (100 of 134)` means that argus loaded only the first 100 threads.
 - `›` marks the current item. `J` and `K` select items without wrapping. After a page scroll, if the current header leaves the screen, selection follows the top of the viewport.

@@ -808,7 +808,7 @@ func (b *detailBuilder) discussions(pr model.PR) {
 		b.item(t.ID, itemThread, b.threadHead(t), func() {
 			b.hunk(t.Hunk)
 			for _, c := range t.Comments {
-				b.comment(c.Author.Login, c.CreatedAt, c.Body, c.Reactions)
+				b.comment(c, t.IsResolved)
 			}
 			b.composer(pr, t.ID)
 		})
@@ -823,13 +823,16 @@ func (b *detailBuilder) discussions(pr model.PR) {
 func (b *detailBuilder) threadHead(t model.Thread) string {
 	st := b.d.styles
 	head := threadRef(t)
+	if t.IsResolved {
+		head = st.Muted.Render(head)
+	}
 	if t.Outdated {
 		head += st.Muted.Render(" · outdated")
 	}
 	state, style := "●", st.Muted
 	switch {
 	case t.IsResolved:
-		state = "✓ resolved"
+		state = "✓ Resolved"
 	case t.WaitsFor(b.d.me):
 		style = st.Status[model.StatusNeedsReply]
 	}
@@ -839,7 +842,7 @@ func (b *detailBuilder) threadHead(t model.Thread) string {
 	}
 	head += "  " + style.Render(state) + st.Muted.Render(count)
 	if last := t.LastComment(); last != nil && b.d.isFolded(t.ID) {
-		head += b.preview(last.Author.Login, last.CreatedAt, last.Body)
+		head += b.preview(last.Author.Login, last.CreatedAt, last.Body, t.IsResolved)
 	}
 	return head
 }
@@ -872,10 +875,14 @@ func (b *detailBuilder) hunk(h string) {
 }
 
 // preview returns " · author age ago: first line" for a folded header.
-func (b *detailBuilder) preview(author string, at time.Time, body string) string {
+func (b *detailBuilder) preview(author string, at time.Time, body string, resolved bool) string {
 	out := b.d.styles.Muted.Render(" · " + authorName(author) + " " + age(b.d.now().Sub(at)) + " ago")
 	if line := firstText(body); line != "" {
-		out += ": " + line
+		line = ": " + line
+		if resolved {
+			line = b.d.styles.Muted.Render(line)
+		}
+		out += line
 	}
 	return out
 }
@@ -921,11 +928,15 @@ func (b *detailBuilder) item(key string, kind itemKind, head string, body func()
 
 // comment adds the author line, the wrapped body, and the reactions of one
 // thread comment.
-func (b *detailBuilder) comment(author string, at time.Time, body string, reactions []model.Reaction) {
+func (b *detailBuilder) comment(c model.Comment, resolved bool) {
 	st := b.d.styles
-	line := "   " + lipgloss.NewStyle().Bold(true).Render(authorName(author))
-	b.add(line + st.Muted.Render(" · "+age(b.d.now().Sub(at))+" ago"))
-	b.commentBody(body, reactions)
+	author := lipgloss.NewStyle().Bold(true)
+	if resolved {
+		author = st.Muted
+	}
+	line := "   " + author.Render(authorName(c.Author.Login))
+	b.add(line + st.Muted.Render(" · "+age(b.d.now().Sub(c.CreatedAt))+" ago"))
+	b.commentBody(c.Body, c.Reactions)
 }
 
 // commentBody adds the wrapped body and the reactions of one comment.

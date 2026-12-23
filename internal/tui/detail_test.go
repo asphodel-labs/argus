@@ -14,6 +14,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/teatest/v2"
 	"github.com/cli/go-gh/v2/pkg/api"
@@ -182,7 +183,7 @@ func TestDetailRenderRecordedPR(t *testing.T) {
 	for _, want := range []string{
 		"Threads (2)",
 		"▸ upload/retry.go:17  ● · 2 comments · alice 3d ago: It matches the server limit.",
-		"▸ upload/old.go:40 · outdated  ✓ resolved · 1 comment · ghost 5d ago: Outdated note.",
+		"▸ upload/old.go:40 · outdated  ✓ Resolved · 1 comment · ghost 5d ago: Outdated note.",
 		"Conversation (2)",
 		"▸ renovate-bot commented · 6d ago: Bot comment.",
 		"▸ bob reviewed: changes requested · 4d ago: Please add a test.",
@@ -239,7 +240,7 @@ func TestDetailRenderRecordedPR(t *testing.T) {
 	}
 	for _, want := range []string{
 		"▾ upload/retry.go:17  ● · 2 comments\n", "bob · 4d ago", "Why three?", "👍 2", "It matches the server limit.",
-		"▾ upload/old.go:40 · outdated  ✓ resolved · 1 comment\n", "Outdated note.",
+		"▾ upload/old.go:40 · outdated  ✓ Resolved · 1 comment\n", "Outdated note.",
 		"▾ renovate-bot commented · 6d ago\n", "Bot comment.", "🚀 1",
 		"▾ bob reviewed: changes requested · 4d ago\n", "Please add a test.",
 	} {
@@ -1091,7 +1092,7 @@ func TestDetailThreadSummary(t *testing.T) {
 		"▸ old.go:12 · outdated  ● · 1 comment · bob 2h ago: old\n",
 		"▸ file.go  ● · 1 comment · bob 2h ago: file note\n",
 		"▸ empty.go:1  ● · 0 comments\n",
-		"▸ done.go:3  ✓ resolved · 1 comment · bob 2h ago: ok\n",
+		"▸ done.go:3  ✓ Resolved · 1 comment · bob 2h ago: ok\n",
 		"▸ carol commented · 2h ago: Looks good.",
 	} {
 		if !strings.Contains(got, want) {
@@ -2024,5 +2025,42 @@ func TestDetailItemNavigation(t *testing.T) {
 			press(m, "down", "K")
 			check(0, first.line)
 		})
+	}
+}
+
+func TestDetailResolvedThreadStyle(t *testing.T) {
+	st := testStyles(t)
+	pr := threadPR()
+	pr.Threads[0].Hunk = "-before\n+after"
+	det := &fakeDetailer{prs: map[string]model.PR{"PR_full": pr}}
+	m := newDetailModel(t, det, fixedNow, detailSnapshot(fullPR()))
+	press(m, "j", "j", "enter", "l", "J", "z", "a", "J", "J", "J", "J", "J")
+	for _, arrow := range []string{"▸", "▾"} {
+		if arrow == "▾" {
+			press(m, "z", "a")
+		}
+		m.detail.layout()
+		raw := strings.Join(m.detail.lines, "\n")
+		plain := ansi.Strip(raw)
+		if strings.Count(plain, "✓ Resolved") != 1 || !strings.Contains(plain, "›"+arrow+" done.go:3  ✓ Resolved · 1 comment") {
+			t.Fatalf("unexpected resolved header:\n%s", plain)
+		}
+		want := []string{
+			st.Title.Render("›") + arrow + " " + st.Muted.Render("done.go:3"),
+			st.Muted.Render("✓ Resolved") + st.Muted.Render(" · 1 comment"),
+			"▾ wait.go:7  " + st.Status[model.StatusNeedsReply].Render("●"),
+			lipgloss.NewStyle().Bold(true).Render("bob"),
+			"▸ carol commented" + st.Muted.Render(" · 2h ago") + ": Looks good.",
+		}
+		if arrow == "▸" {
+			want = append(want, st.Muted.Render(" · bob 2h ago")+st.Muted.Render(": ok"))
+		} else {
+			want = append(want, st.Muted.Render("bob"), "\n     ok\n", st.MarkBad.Render("-before"), st.MarkGood.Render("+after"))
+		}
+		for _, part := range want {
+			if !strings.Contains(raw, part) {
+				t.Errorf("missing %q in %q", part, raw)
+			}
+		}
 	}
 }
