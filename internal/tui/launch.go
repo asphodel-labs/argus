@@ -22,7 +22,7 @@ type claudeDoneMsg struct {
 	pr    model.PR
 	wt    review.Worktree
 	err   error
-	toast string
+	toast *reviewConfirmation
 }
 
 // launchClaude starts the Claude session for the PR detail in a command.
@@ -31,9 +31,9 @@ func (m *Model) launchClaude(pr model.PR, confirm bool) tea.Cmd {
 		return m.status.SetMessage("Claude launch is not available")
 	}
 	ctx, l := m.ctx, m.launcher
-	var toast string
+	var toast *reviewConfirmation
 	if confirm {
-		toast = reviewToastText("Review started", pr.Number)
+		toast = &reviewConfirmation{number: pr.Number}
 	}
 	run := func() tea.Msg {
 		wt, err := l.Launch(ctx, pr)
@@ -58,7 +58,7 @@ func (m *Model) handleClaudeDone(msg claudeDoneMsg) tea.Cmd {
 		return m.status.SetMessage("claude " + ref + " failed: " + firstLine(msg.err.Error()))
 	}
 	status := m.status.SetMessage(withWarning("claude "+ref+": session started", msg.wt))
-	if msg.toast != "" {
+	if msg.toast != nil {
 		return tea.Batch(status, m.toast.show(msg.toast))
 	}
 	return status

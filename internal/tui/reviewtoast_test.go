@@ -33,8 +33,8 @@ func TestReviewToast(t *testing.T) {
 	noToast := func(t *testing.T, m *Model) {
 		t.Helper()
 		view := ansi.Strip(m.View().Content)
-		if m.toast.text != "" || strings.Contains(view, "✓ Review started · #") || strings.Contains(view, " done · #") {
-			t.Fatalf("unexpected confirmation %q", m.toast.text)
+		if m.toast.confirmation != nil || strings.Contains(view, "✓ Review started · #") || strings.Contains(view, " done · #") {
+			t.Fatalf("unexpected confirmation %+v", m.toast.confirmation)
 		}
 	}
 	// Hold the launch command across navigation. The p batch also
@@ -51,6 +51,30 @@ func TestReviewToast(t *testing.T) {
 		return cmd
 	}
 	for _, tc := range []struct{ key, want string }{{"p", claude}, {"P", custom}} {
+		t.Run(tc.key+" with finder open", func(t *testing.T) {
+			env, _, _ := setup(t)
+			m := env.m
+			m.Update(tea.WindowSizeMsg{Width: 80, Height: 9})
+			run := start(t, m, tc.key)
+			env.press("/", "a")
+			dialog := m.topDialog()
+			noToast(t, m)
+			m.Update(run())
+			view := ansi.Strip(m.View().Content)
+			if !strings.Contains(view, tc.want) || !strings.Contains(view, "Find PR") || !strings.Contains(view, "/ a█") {
+				t.Fatalf("first render after success:\n%s", view)
+			}
+			env.press("p")
+			if m.topDialog() != dialog || !strings.Contains(ansi.Strip(m.View().Content), "/ ap█") {
+				t.Fatal("finder lost focus or input while confirmation was visible")
+			}
+			m.Update(clearReviewToastMsg{id: m.toast.id})
+			noToast(t, m)
+			if m.topDialog() != dialog || !strings.Contains(ansi.Strip(m.View().Content), "/ ap█") {
+				t.Fatal("expiry changed the finder")
+			}
+		})
+
 		t.Run(tc.key+" after navigation", func(t *testing.T) {
 			env, l, c := setup(t)
 			m := env.m
@@ -113,10 +137,33 @@ func TestReviewToast(t *testing.T) {
 			}
 			env.press("tab", "k")
 			if pr, _ := m.Opened(); pr.ID != first.ID || m.Focus() != FocusList || !strings.Contains(ansi.Strip(m.View().Content), tc.want) {
-				t.Fatalf("navigation with confirmation opened %s, focus %v, toast %q", pr.ID, m.Focus(), m.toast.text)
+				t.Fatalf("navigation with confirmation opened %s, focus %v, toast %+v", pr.ID, m.Focus(), m.toast.confirmation)
 			}
 		})
 	}
+
+	t.Run("long command in 40 columns", func(t *testing.T) {
+		command := customCommand("start-interactive-review", "P")
+		env := newCommandModel(t, []config.Command{command}, &fakeCommander{})
+		m := env.m
+		first, _ := m.Selected()
+		second := testPR("PR_2", "acme/api", 123, "Next change", "alice")
+		env.det.prs[second.ID] = second
+		m.list.setSnapshot(detailSnapshot(first, second))
+		env.press("]")
+		m.Update(tea.WindowSizeMsg{Width: 40, Height: 16})
+		run := start(t, m, "P")
+		env.press("[")
+		m.Update(run())
+		row := strings.Split(ansi.Strip(m.View().Content), "\n")[1]
+		if lipgloss.Width(row) != 40 || !strings.Contains(row, "✓ start-interactive-rev… done · #123") {
+			t.Fatalf("narrow confirmation %q", row)
+		}
+		m.Update(tea.WindowSizeMsg{Width: 80, Height: 16})
+		if !strings.Contains(ansi.Strip(m.View().Content), "✓ start-interactive-review done · #123") {
+			t.Fatal("widening the terminal did not restore the full command")
+		}
+	})
 
 	t.Run("replacement and independent timers", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
@@ -150,7 +197,7 @@ func TestReviewToast(t *testing.T) {
 			m.Update(expiry(old, first))
 			view := ansi.Strip(m.View().Content)
 			if !strings.Contains(view, custom) || strings.Contains(view, claude) || m.status.Message() != "" {
-				t.Fatalf("old timer changed replacement or status: %q, %q", m.toast.text, m.status.Message())
+				t.Fatalf("old timer changed replacement or status: %+v, %q", m.toast.confirmation, m.status.Message())
 			}
 			m.status.SetMessage("later status")
 			m.Update(expiry(current, second))
@@ -168,7 +215,7 @@ func TestReviewToast(t *testing.T) {
 		status := env.m.status.Message()
 		if !strings.Contains(status, "session started; warning: the worktree has local changes") ||
 			!strings.Contains(status, "warning: permission denied") || !strings.Contains(ansi.Strip(env.m.View().Content), claude) {
-			t.Fatalf("status %q, confirmation %q", status, env.m.toast.text)
+			t.Fatalf("status %q, confirmation %+v", status, env.m.toast.confirmation)
 		}
 	})
 
@@ -223,12 +270,12 @@ func TestReviewToast(t *testing.T) {
 		}
 		noToast(t, env.m)
 		env.send(layoutEvent('P', 'З', false, true))
-		if cmds, _ := c.runs(); len(cmds) != 1 || cmds[0] != inspect || env.m.toast.text != custom {
-			t.Fatalf("enhanced Shift+P ran %v, confirmation %q", cmds, env.m.toast.text)
+		if cmds, _ := c.runs(); len(cmds) != 1 || cmds[0] != inspect || !strings.Contains(ansi.Strip(env.m.View().Content), custom) {
+			t.Fatalf("enhanced Shift+P ran %v, confirmation %+v", cmds, env.m.toast.confirmation)
 		}
 		env.send(layoutEvent('p', 'з', false, true))
-		if len(l.prs) != 1 || env.m.toast.text != claude {
-			t.Fatalf("enhanced p launched %v, confirmation %q", l.prs, env.m.toast.text)
+		if len(l.prs) != 1 || !strings.Contains(ansi.Strip(env.m.View().Content), claude) {
+			t.Fatalf("enhanced p launched %v, confirmation %+v", l.prs, env.m.toast.confirmation)
 		}
 	})
 

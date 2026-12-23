@@ -360,7 +360,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.status.clearMessage(msg.id)
 	case clearReviewToastMsg:
 		if msg.id == m.toast.id {
-			m.toast.text = ""
+			m.toast.confirmation = nil
 		}
 	case commandLineMsg:
 		return m.handleCommandLine(msg)
@@ -583,6 +583,7 @@ func (m *Model) View() tea.View {
 	bar.finished, bar.total = m.detail.preloadProgress()
 	bottom := bar.Render(m.width, m.styles)
 	var main string
+	toastRow := 1 // Inside the pane borders.
 	if cl, ok := m.topDialog().(*commandLine); ok {
 		// The command line takes the place of the status bar.
 		main, bottom = m.panes(mainHeight), cl.View(m.width)
@@ -591,14 +592,17 @@ func (m *Model) View() tea.View {
 	case main != "":
 	case len(m.dialogs) > 0:
 		main = m.overlay(mainHeight, m.dialogs[len(m.dialogs)-1].View(min(m.width-4, 72)))
+		toastRow = 0 // Keep the dialog content visible even on short screens.
 	case m.help:
 		main = m.overlay(mainHeight, m.helpView())
+		toastRow = 0
 	default:
 		main = m.panes(mainHeight)
 	}
 	if m.keys.Popup() {
 		main = m.whichKey(main, mainHeight)
 	}
+	main = m.toast.overlay(main, toastRow, m.width, m.styles.ReviewToast)
 	v := tea.NewView(main + "\n" + bottom)
 	v.AltScreen = true
 	v.KeyboardEnhancements = tea.KeyboardEnhancements{
@@ -614,8 +618,7 @@ func (m *Model) panes(height int) string {
 	listWidth, _ := m.layout()
 	list := m.pane(FocusList, listWidth, height, m.list.view(listWidth-2, m.styles, m.focus == FocusList))
 	detail := m.pane(FocusDetail, m.detailWidth(listWidth), height, m.detail.view())
-	panes := lipgloss.JoinHorizontal(lipgloss.Top, list, detail)
-	return m.toast.overlay(panes, m.width, m.styles.ReviewToast)
+	return lipgloss.JoinHorizontal(lipgloss.Top, list, detail)
 }
 
 func (m *Model) pane(f Focus, width, height int, content string) string {
