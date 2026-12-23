@@ -19,10 +19,10 @@ type Launcher interface {
 
 // claudeDoneMsg carries the result of one Claude launch.
 type claudeDoneMsg struct {
-	pr    model.PR
-	wt    review.Worktree
-	err   error
-	toast *reviewConfirmation
+	pr      model.PR
+	wt      review.Worktree
+	err     error
+	toastID int
 }
 
 // launchClaude starts the Claude session for the PR detail in a command.
@@ -31,13 +31,13 @@ func (m *Model) launchClaude(pr model.PR, confirm bool) tea.Cmd {
 		return m.status.SetMessage("Claude launch is not available")
 	}
 	ctx, l := m.ctx, m.launcher
-	var toast *reviewConfirmation
+	var toastID int
 	if confirm {
-		toast = &reviewConfirmation{number: pr.Number}
+		toastID = m.toast.start("Claude review", pr.Number)
 	}
 	run := func() tea.Msg {
 		wt, err := l.Launch(ctx, pr)
-		return claudeDoneMsg{pr: pr, wt: wt, err: err, toast: toast}
+		return claudeDoneMsg{pr: pr, wt: wt, err: err, toastID: toastID}
 	}
 	return tea.Batch(m.status.SetMessage("claude: start "+prRef(pr)), run)
 }
@@ -47,21 +47,22 @@ func (m *Model) launchClaude(pr model.PR, confirm bool) tea.Cmd {
 func (m *Model) handleClaudeDone(msg claudeDoneMsg) tea.Cmd {
 	ref := prRef(msg.pr)
 	var missing *review.MissingClone
-	switch {
-	case errors.As(msg.err, &missing):
+	if errors.As(msg.err, &missing) {
+		m.toast.clear(msg.toastID)
 		return func() tea.Msg { return CloneNeededMsg{Missing: missing} }
+	}
+	var status string
+	switch {
 	case errors.Is(msg.err, launch.ErrNoAgterm):
-		return m.status.SetMessage("Claude launch requires agterm")
+		status = "Claude launch requires agterm"
 	case errors.Is(msg.err, launch.ErrSessionOpen):
-		return m.status.SetMessage("claude " + ref + ": a session is open already")
+		status = "claude " + ref + ": a session is open already"
 	case msg.err != nil:
-		return m.status.SetMessage("claude " + ref + " failed: " + firstLine(msg.err.Error()))
+		status = "claude " + ref + " failed: " + firstLine(msg.err.Error())
+	default:
+		status = withWarning("claude "+ref+": session started", msg.wt)
 	}
-	status := m.status.SetMessage(withWarning("claude "+ref+": session started", msg.wt))
-	if msg.toast != nil {
-		return tea.Batch(status, m.toast.show(msg.toast))
-	}
-	return status
+	return tea.Batch(m.status.SetMessage(status), m.toast.finish(msg.toastID, msg.err))
 }
 
 // withWarning adds the worktree warnings to the status message: a dirty

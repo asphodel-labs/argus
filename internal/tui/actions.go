@@ -71,8 +71,8 @@ type actionDoneMsg struct {
 	// refresh asks for a new detail of the PR and a full list refresh
 	// after a success.
 	refresh bool
-	// toast is set only for a custom command invoked with Shift+P.
-	toast *reviewConfirmation
+	// toastID is set only for a custom command invoked with Shift+P.
+	toastID int
 }
 
 // action returns a command that runs fn off the update loop and reports
@@ -97,6 +97,7 @@ func (m *Model) handleActionDone(msg actionDoneMsg) tea.Cmd {
 	}
 	var missing *review.MissingClone
 	if errors.As(msg.err, &missing) {
+		m.toast.clear(msg.toastID)
 		return func() tea.Msg { return CloneNeededMsg{Missing: missing} }
 	}
 	// The inline box of the detail pane is not on the dialog stack. It
@@ -111,7 +112,8 @@ func (m *Model) handleActionDone(msg actionDoneMsg) tea.Cmd {
 	}
 	if msg.err != nil {
 		if at < 0 {
-			return m.status.SetMessage(msg.desc + " failed: " + errLine(msg.err))
+			status := m.status.SetMessage(msg.desc + " failed: " + errLine(msg.err))
+			return tea.Batch(status, m.toast.finish(msg.toastID, msg.err))
 		}
 		msg.origin.failed(msg.err)
 		if at != len(m.dialogs)-1 {
@@ -123,8 +125,8 @@ func (m *Model) handleActionDone(msg actionDoneMsg) tea.Cmd {
 		m.dialogs = slices.Delete(m.dialogs, at, at+1)
 	}
 	cmds := []tea.Cmd{m.status.SetMessage(msg.desc + ": done" + msg.note)}
-	if msg.toast != nil {
-		cmds = append(cmds, m.toast.show(msg.toast))
+	if msg.toastID != 0 {
+		cmds = append(cmds, m.toast.finish(msg.toastID, nil))
 	}
 	if msg.refresh {
 		cmds = append(cmds, m.refreshDetail(msg.prID))

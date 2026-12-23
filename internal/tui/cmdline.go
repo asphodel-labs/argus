@@ -242,12 +242,12 @@ func (m *Model) runCustom(c config.Command, confirm bool) tea.Cmd {
 		return m.status.SetMessage("the PR detail is not loaded yet")
 	}
 	ctx, pr, commander := m.ctx, detail.pr, m.commander
-	var toast *reviewConfirmation
+	var toastID int
 	if confirm {
-		toast = &reviewConfirmation{command: c.Name, number: pr.Number}
+		toastID = m.toast.start(c.Name, pr.Number)
 	}
 	return func() tea.Msg {
 		_, err := commander.Run(ctx, c, pr)
-		return actionDoneMsg{prID: pr.ID, desc: c.Name, refresh: true, err: err, toast: toast}
+		return actionDoneMsg{prID: pr.ID, desc: c.Name, refresh: true, err: err, toastID: toastID}
 	}
 }
