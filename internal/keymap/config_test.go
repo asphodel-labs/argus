@@ -16,7 +16,7 @@ func TestDefaultLoads(t *testing.T) {
 	}
 	for keys, want := range map[string]Action{
 		"ctrl+d": ActHalfPageDown, "home": ActTop, "pgdown": ActPageDown, "shift+tab": ActFocusPrev,
-		"space U": ActUpdateBranch, "space l": ActLoad, "g g": ActTop, "z a": ActToggleFold,
+		"space U": ActUpdateBranch, "space l": ActLoad, "g g": ActTop, "z a": ActToggleFold, "w": ActToggleDiffWrap,
 	} {
 		if got, a := km.lookup(strings.Split(keys, " ")); got != matchExact || a != want {
 			t.Errorf("%s: %v %q, want %q", keys, got, a, want)

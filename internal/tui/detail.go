@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/glamour/v2"
@@ -55,6 +54,7 @@ type detailEntry struct {
 // detailItem is a foldable file or discussion block.
 type detailItem struct {
 	headerRows int
+	sourceRows []int // first display row of each logical file line, including headers
 	fallback   bool
 	key        string
 	kind       itemKind
@@ -113,6 +113,7 @@ type detailPane struct {
 	offset        int
 	// Discussions and Overview have independent selections (-1 for none).
 	cur, fileCur int
+	diffWrap     bool
 	fileFolds    map[fileKey]bool
 	fileLoads    map[string]*revisionLoads
 	// folds holds the fold state that the user set with za. Without an
@@ -150,11 +151,42 @@ func newDetailPane(me string, now func() time.Time, st Styles) detailPane {
 }
 
 func (d *detailPane) setSize(width, height int) {
-	if width != d.width || max(height-1, 1) != d.height {
-		d.dirty = true
+	width, height = max(width, 1), max(height-1, 1)
+	if width != d.width || height != d.height {
+		d.width, d.height = width, height
+		d.reflow()
 	}
-	d.width, d.height = max(width, 1), max(height-1, 1)
 	d.clamp()
+}
+
+// reflow keeps the logical line at the top even on a wrapped continuation.
+func (d *detailPane) reflow() {
+	d.dirty = true
+	if d.tab != tabOverview {
+		return
+	}
+	for i, it := range d.items {
+		if d.offset < it.line || d.offset >= it.end || len(it.sourceRows) == 0 {
+			continue
+		}
+		after, _ := slices.BinarySearch(it.sourceRows, d.offset+1)
+		line := after - 1
+		d.layout()
+		if i < len(d.items) && d.items[i].key == it.key {
+			next := d.items[i]
+			// A height change can replace the two diff headers with one stats row.
+			if it.fallback != next.fallback {
+				if next.fallback {
+					line--
+				} else if line > 0 {
+					line++
+				}
+			}
+			d.offset = next.sourceRows[max(0, min(line, len(next.sourceRows)-1))]
+			d.clamp()
+		}
+		return
+	}
 }
 
 // entry returns the cached detail of the selected PR.
@@ -488,6 +520,12 @@ func (m *Model) handleDetailAction(a keymap.Action) tea.Cmd {
 		d.offset += max(d.height, 1)
 	case keymap.ActPageUp:
 		d.offset -= max(d.height, 1)
+	case keymap.ActToggleDiffWrap:
+		if d.tab == tabOverview {
+			d.diffWrap = !d.diffWrap
+			d.reflow()
+		}
+		return nil
 	case keymap.ActToggleFold, keymap.ActSelect:
 		return m.toggleFold()
 	case keymap.ActLoad:
@@ -1345,17 +1383,19 @@ func (b *detailBuilder) changes(t model.ChangeTotals, result *filesLoadedMsg) {
 			name += " (binary)"
 		}
 		it := detailItem{kind: itemFile, key: f.Filename, line: len(b.lines), fallback: true}
-		b.add(ansi.Hardwrap(marker+arrow+" "+name+"  "+changeCount(f.Additions, "+")+" "+changeCount(f.Deletions, "-"), b.width, true))
+		it.sourceRows = []int{it.line}
+		header := marker + arrow + " " + name + "  " + changeCount(f.Additions, "+") + " " + changeCount(f.Deletions, "-")
+		b.add(b.diffRows(header)...)
 		it.headerRows = len(b.lines) - it.line
 		if !folded {
-			b.fileBody(f, load)
+			b.fileBody(&it, f, load)
 		}
 		it.end = len(b.lines)
 		b.items = append(b.items, it)
 	}
 }
 
-func (b *detailBuilder) fileBody(f model.ChangedFile, load fileDiffMsg) {
+func (b *detailBuilder) fileBody(it *detailItem, f model.ChangedFile, load fileDiffMsg) {
 	patch := f.Patch
 	_, _, reason := checkPatch(f)
 	switch {
@@ -1380,11 +1420,9 @@ func (b *detailBuilder) fileBody(f model.ChangedFile, load fileDiffMsg) {
 	}
 	var lines []diffLine
 	for line := range strings.SplitSeq(strings.TrimSuffix(patch, "\n"), "\n") {
-		l := diffLine{text: cleanDiffLine(line), file: f.Filename}
-		l.rows = strings.Split(ansi.Hardwrap(l.text, b.width, true), "\n")
-		lines = append(lines, l)
+		lines = append(lines, diffLine{text: cleanDiffLine(line), file: f.Filename})
 	}
-	b.add(renderDiff(lines, b.d.styles)...)
+	b.addDiff(it, lines)
 }
 
 func cleanDiffLine(line string) string {
@@ -1396,11 +1434,7 @@ func cleanDiffLine(line string) string {
 	}, strings.ReplaceAll(strings.TrimSuffix(line, "\r"), "\t", "    "))
 }
 
-// longLineRows is the row limit of one diff line when the full diff does not fit.
-const longLineRows = 3
-
-// diff adds the diff if it fits in 20 content heights. If the full diff does
-// not fit, it shortens the long lines and tries again.
+// Count fully expanded logical lines before folding or wrapping.
 func (b *detailBuilder) diff(t model.ChangeTotals, files []model.ChangedFile) string {
 	var lines []diffLine
 	var added, deleted int
@@ -1442,44 +1476,39 @@ func (b *detailBuilder) diff(t model.ChangeTotals, files []model.ChangedFile) st
 	if countMismatch(t.Additions, added) || countMismatch(t.Deletions, deleted) {
 		return "Incomplete patches."
 	}
-	for _, lineRows := range []int{limit + 1, longLineRows} {
-		rows := 0
-		for i := range lines {
-			rows += b.wrapDiffLine(&lines[i], lineRows)
-			if rows > limit {
-				break
-			}
-		}
-		if rows <= limit {
-			// Measure all hunks before applying folds so toggling cannot change eligibility.
-			starts = append(starts, len(lines))
-			for i, f := range files {
-				start := starts[i]
-				header := renderDiff(lines[start:start+2], b.d.styles)
-				b.items = append(b.items, detailItem{key: f.Filename, kind: itemFile, line: len(b.lines), headerRows: len(header)})
-				b.add(header...)
-				if !b.d.fileFolds[fileKey{b.d.sel.ID, f.Filename}] {
-					b.add(renderDiff(lines[start+2:starts[i+1]], b.d.styles)...)
-				}
-				b.items[i].end = len(b.lines)
-			}
-			return ""
-		}
+	if len(lines) > limit {
+		return "Diff exceeds 20 screens."
 	}
-	return "Diff exceeds 20 screens."
+	starts = append(starts, len(lines))
+	for i, f := range files {
+		start := starts[i]
+		it := detailItem{key: f.Filename, kind: itemFile, line: len(b.lines)}
+		b.addDiff(&it, lines[start:start+2])
+		it.headerRows = len(b.lines) - it.line
+		if !b.d.fileFolds[fileKey{b.d.sel.ID, f.Filename}] {
+			b.addDiff(&it, lines[start+2:starts[i+1]])
+		}
+		it.end = len(b.lines)
+		b.items = append(b.items, it)
+	}
+	return ""
 }
 
-// wrapDiffLine wraps a line and returns the number of rows. If the line needs
-// more than maxRows rows, the last row gives the number of hidden characters.
-func (b *detailBuilder) wrapDiffLine(l *diffLine, maxRows int) int {
-	l.rows = strings.Split(ansi.Hardwrap(l.text, b.width, true), "\n")
-	if len(l.rows) <= maxRows {
-		return len(l.rows)
+func (b *detailBuilder) diffRows(text string) []string {
+	if b.d.diffWrap {
+		return strings.Split(ansi.Hardwrap(text, b.width, true), "\n")
 	}
-	n := utf8.RuneCountInString(strings.Join(l.rows[maxRows-1:], ""))
-	l.hidden = ansi.Truncate(fmt.Sprintf("… %d more characters", n), b.width, "…")
-	l.rows = l.rows[:maxRows-1]
-	return maxRows
+	return []string{ansi.Truncate(text, b.width, "…")}
+}
+
+func (b *detailBuilder) addDiff(it *detailItem, lines []diffLine) {
+	row := len(b.lines)
+	for i := range lines {
+		it.sourceRows = append(it.sourceRows, row)
+		lines[i].rows = b.diffRows(lines[i].text)
+		row += len(lines[i].rows)
+	}
+	b.add(renderDiff(lines, b.d.styles)...)
 }
 
 var hunkHeader = regexp.MustCompile(`^@@ -[0-9]+(,[0-9]+)? \+[0-9]+(,[0-9]+)? @@`)

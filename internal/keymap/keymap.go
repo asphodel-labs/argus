@@ -14,118 +14,120 @@ type Action string
 
 // The actions.
 const (
-	ActDown          Action = "down"
-	ActUp            Action = "up"
-	ActTop           Action = "top"
-	ActBottom        Action = "bottom"
-	ActHalfPageDown  Action = "half_page_down"
-	ActHalfPageUp    Action = "half_page_up"
-	ActPageDown      Action = "page_down"
-	ActPageUp        Action = "page_up"
-	ActFocusNext     Action = "focus_next"
-	ActFocusPrev     Action = "focus_prev"
-	ActFocusLeft     Action = "focus_left"
-	ActFocusRight    Action = "focus_right"
-	ActNextSection   Action = "next_section"
-	ActPrevSection   Action = "prev_section"
-	ActNextItem      Action = "next_item"
-	ActPrevItem      Action = "prev_item"
-	ActNextTab       Action = "next_tab"
-	ActPrevTab       Action = "prev_tab"
-	ActNextPR        Action = "next_pr"
-	ActPrevPR        Action = "prev_pr"
-	ActToggleFold    Action = "toggle_fold"
-	ActSelect        Action = "select"
-	ActLoad          Action = "load"
-	ActFind          Action = "find"
-	ActFindNext      Action = "find_next"
-	ActFindPrev      Action = "find_prev"
-	ActHelp          Action = "help"
-	ActCommand       Action = "command"
-	ActApprove       Action = "approve"
-	ActMerge         Action = "merge"
-	ActComment       Action = "comment"
-	ActReply         Action = "reply"
-	ActQuoteReply    Action = "quote_reply"
-	ActReaction      Action = "reaction"
-	ActResolve       Action = "resolve"
-	ActOpen          Action = "open"
-	ActCopyURL       Action = "copy_url"
-	ActReview        Action = "review"
-	ActClaude        Action = "claude"
-	ActHideApproved  Action = "hide_approved"
-	ActHideDrafts    Action = "hide_drafts"
-	ActBots          Action = "bots"
-	ActAuthorFilter  Action = "author_filter"
-	ActLabelSort     Action = "label_sort"
-	ActLabelFilter   Action = "label_filter"
-	ActLoadMore      Action = "load_more"
-	ActQuit          Action = "quit"
-	ActRefresh       Action = "refresh"
-	ActUpdateBranch  Action = "update_branch"
-	ActRequestReview Action = "request_review"
-	ActAssign        Action = "assign"
-	ActRerunFailed   Action = "rerun_failed"
-	ActRerunAll      Action = "rerun_all"
-	ActCIRuns        Action = "ci_runs"
+	ActDown           Action = "down"
+	ActUp             Action = "up"
+	ActTop            Action = "top"
+	ActBottom         Action = "bottom"
+	ActHalfPageDown   Action = "half_page_down"
+	ActHalfPageUp     Action = "half_page_up"
+	ActPageDown       Action = "page_down"
+	ActPageUp         Action = "page_up"
+	ActFocusNext      Action = "focus_next"
+	ActFocusPrev      Action = "focus_prev"
+	ActFocusLeft      Action = "focus_left"
+	ActFocusRight     Action = "focus_right"
+	ActNextSection    Action = "next_section"
+	ActPrevSection    Action = "prev_section"
+	ActNextItem       Action = "next_item"
+	ActPrevItem       Action = "prev_item"
+	ActNextTab        Action = "next_tab"
+	ActPrevTab        Action = "prev_tab"
+	ActNextPR         Action = "next_pr"
+	ActPrevPR         Action = "prev_pr"
+	ActToggleDiffWrap Action = "toggle_diff_wrap"
+	ActToggleFold     Action = "toggle_fold"
+	ActSelect         Action = "select"
+	ActLoad           Action = "load"
+	ActFind           Action = "find"
+	ActFindNext       Action = "find_next"
+	ActFindPrev       Action = "find_prev"
+	ActHelp           Action = "help"
+	ActCommand        Action = "command"
+	ActApprove        Action = "approve"
+	ActMerge          Action = "merge"
+	ActComment        Action = "comment"
+	ActReply          Action = "reply"
+	ActQuoteReply     Action = "quote_reply"
+	ActReaction       Action = "reaction"
+	ActResolve        Action = "resolve"
+	ActOpen           Action = "open"
+	ActCopyURL        Action = "copy_url"
+	ActReview         Action = "review"
+	ActClaude         Action = "claude"
+	ActHideApproved   Action = "hide_approved"
+	ActHideDrafts     Action = "hide_drafts"
+	ActBots           Action = "bots"
+	ActAuthorFilter   Action = "author_filter"
+	ActLabelSort      Action = "label_sort"
+	ActLabelFilter    Action = "label_filter"
+	ActLoadMore       Action = "load_more"
+	ActQuit           Action = "quit"
+	ActRefresh        Action = "refresh"
+	ActUpdateBranch   Action = "update_branch"
+	ActRequestReview  Action = "request_review"
+	ActAssign         Action = "assign"
+	ActRerunFailed    Action = "rerun_failed"
+	ActRerunAll       Action = "rerun_all"
+	ActCIRuns         Action = "ci_runs"
 )
 
 // actionText holds the which-key and help text of each known action.
 var actionText = map[Action]string{
-	ActDown:          "Move down",
-	ActUp:            "Move up",
-	ActTop:           "Go to the top",
-	ActBottom:        "Go to the bottom",
-	ActHalfPageDown:  "Half page down",
-	ActHalfPageUp:    "Half page up",
-	ActPageDown:      "Page down",
-	ActPageUp:        "Page up",
-	ActFocusNext:     "Next pane",
-	ActFocusPrev:     "Previous pane",
-	ActFocusLeft:     "Focus the list pane",
-	ActFocusRight:    "Focus the detail pane",
-	ActNextSection:   "Next section",
-	ActPrevSection:   "Previous section",
-	ActNextItem:      "Next discussion item",
-	ActPrevItem:      "Previous discussion item",
-	ActNextTab:       "Next detail tab",
-	ActPrevTab:       "Previous detail tab",
-	ActNextPR:        "Open the next PR",
-	ActPrevPR:        "Open the previous PR",
-	ActToggleFold:    "Fold or open",
-	ActSelect:        "Open the PR, or fold the item",
-	ActLoad:          "Load the PR, stay in the list",
-	ActFind:          "Find a PR",
-	ActFindNext:      "Next PR of the find query",
-	ActFindPrev:      "Previous PR of the find query",
-	ActHelp:          "Show the key help",
-	ActCommand:       "Command line",
-	ActApprove:       "Approve",
-	ActMerge:         "Merge",
-	ActComment:       "Comment",
-	ActReply:         "Reply to the thread",
-	ActQuoteReply:    "Quote reply",
-	ActReaction:      "Add a reaction",
-	ActResolve:       "Resolve the thread",
-	ActOpen:          "Open in the browser",
-	ActCopyURL:       "Copy the PR URL",
-	ActReview:        "Review with revdiff",
-	ActClaude:        "Claude /pr session",
-	ActHideApproved:  "Hide approved PRs",
-	ActHideDrafts:    "Hide draft PRs",
-	ActBots:          "Bots: all, only, none",
-	ActAuthorFilter:  "Author filter",
-	ActLabelSort:     "Sort: update time or label",
-	ActLabelFilter:   "Label filter",
-	ActLoadMore:      "Load more PRs",
-	ActQuit:          "Quit",
-	ActRefresh:       "Refresh now",
-	ActUpdateBranch:  "Update the branch",
-	ActRequestReview: "Request a review",
-	ActAssign:        "Assign users",
-	ActRerunFailed:   "Rerun the failed checks",
-	ActRerunAll:      "Rerun all checks",
-	ActCIRuns:        "CI runs of the default branch",
+	ActDown:           "Move down",
+	ActUp:             "Move up",
+	ActTop:            "Go to the top",
+	ActBottom:         "Go to the bottom",
+	ActHalfPageDown:   "Half page down",
+	ActHalfPageUp:     "Half page up",
+	ActPageDown:       "Page down",
+	ActPageUp:         "Page up",
+	ActFocusNext:      "Next pane",
+	ActFocusPrev:      "Previous pane",
+	ActFocusLeft:      "Focus the list pane",
+	ActFocusRight:     "Focus the detail pane",
+	ActNextSection:    "Next section",
+	ActPrevSection:    "Previous section",
+	ActNextItem:       "Next discussion item",
+	ActPrevItem:       "Previous discussion item",
+	ActNextTab:        "Next detail tab",
+	ActPrevTab:        "Previous detail tab",
+	ActNextPR:         "Open the next PR",
+	ActPrevPR:         "Open the previous PR",
+	ActToggleDiffWrap: "Toggle diff wrap",
+	ActToggleFold:     "Fold or open",
+	ActSelect:         "Open the PR, or fold the item",
+	ActLoad:           "Load the PR, stay in the list",
+	ActFind:           "Find a PR",
+	ActFindNext:       "Next PR of the find query",
+	ActFindPrev:       "Previous PR of the find query",
+	ActHelp:           "Show the key help",
+	ActCommand:        "Command line",
+	ActApprove:        "Approve",
+	ActMerge:          "Merge",
+	ActComment:        "Comment",
+	ActReply:          "Reply to the thread",
+	ActQuoteReply:     "Quote reply",
+	ActReaction:       "Add a reaction",
+	ActResolve:        "Resolve the thread",
+	ActOpen:           "Open in the browser",
+	ActCopyURL:        "Copy the PR URL",
+	ActReview:         "Review with revdiff",
+	ActClaude:         "Claude /pr session",
+	ActHideApproved:   "Hide approved PRs",
+	ActHideDrafts:     "Hide draft PRs",
+	ActBots:           "Bots: all, only, none",
+	ActAuthorFilter:   "Author filter",
+	ActLabelSort:      "Sort: update time or label",
+	ActLabelFilter:    "Label filter",
+	ActLoadMore:       "Load more PRs",
+	ActQuit:           "Quit",
+	ActRefresh:        "Refresh now",
+	ActUpdateBranch:   "Update the branch",
+	ActRequestReview:  "Request a review",
+	ActAssign:         "Assign users",
+	ActRerunFailed:    "Rerun the failed checks",
+	ActRerunAll:       "Rerun all checks",
+	ActCIRuns:         "CI runs of the default branch",
 }
 
 // customPrefix starts the action name of a custom command. An action name
@@ -336,7 +338,7 @@ func (e *Engine) navigationBinding(key string) bool {
 		case ActDown, ActUp, ActTop, ActBottom, ActHalfPageDown, ActHalfPageUp,
 			ActPageDown, ActPageUp, ActFocusNext, ActFocusPrev, ActFocusLeft, ActFocusRight,
 			ActNextSection, ActPrevSection, ActNextItem, ActPrevItem, ActNextTab, ActPrevTab,
-			ActNextPR, ActPrevPR, ActToggleFold, ActFind, ActFindNext, ActFindPrev:
+			ActNextPR, ActPrevPR, ActToggleFold, ActToggleDiffWrap, ActFind, ActFindNext, ActFindPrev:
 			return true
 		}
 	}

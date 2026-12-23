@@ -1050,6 +1050,8 @@ func TestOverviewChangesRemapped(t *testing.T) {
 "j" = "next_item"
 "k" = "prev_item"
 "x" = "toggle_fold"
+"w" = "top"
+"b" = "toggle_diff_wrap"
 "y" = "select"
 `))
 	if err != nil {
@@ -1062,11 +1064,15 @@ func TestOverviewChangesRemapped(t *testing.T) {
 			help[k] = line.Desc
 		}
 	}
-	if help["j"] != "Next file" || help["k"] != "Previous file" || help["x"] != "Fold or open file" || help["y"] != "Fold or open file" {
+	if help["b"] != "Toggle diff wrap" || help["j"] != "Next file" || help["k"] != "Previous file" || help["x"] != "Fold or open file" || help["y"] != "Fold or open file" {
 		t.Fatal(help)
 	}
 	press(m, "j", "j", "x", "k", "y")
 	if got := overviewLines(m); !strings.Contains(got, "›▸ --- /dev/null") || !strings.Contains(got, "▸ --- a/gone.go") {
 		t.Fatal(got)
+	}
+	press(m, "b", "w")
+	if !m.detail.diffWrap {
+		t.Fatal(help)
 	}
 }

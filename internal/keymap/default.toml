@@ -28,6 +28,7 @@
 #   page_down, page_up      Move a page down or up.
 #   next_section,           Move the list cursor to the next or the
 #   prev_section            previous section. They work in both panes.
+#   toggle_diff_wrap        Toggle line wrapping in focused Overview.
 #   toggle_fold             In the list: fold the repo group or the
 #                           section. In the detail: fold the current
 #                           thread, comment, or review.
@@ -125,6 +126,7 @@ leader = "<Space>"
 "[" = "prev_pr"
 "}" = "next_section"
 "{" = "prev_section"
+"w" = "toggle_diff_wrap"
 "za" = "toggle_fold"
 "<Enter>" = "select"
 "/" = "find"
