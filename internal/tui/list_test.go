@@ -3,6 +3,7 @@ package tui
 import (
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1039,5 +1040,33 @@ func TestFollowUpRow(t *testing.T) {
 	row.pr.FollowUp = false
 	if render() != normal || strings.Contains(normal, "🔁") || strings.Contains(normal, "Follow-up needed") {
 		t.Fatal(normal)
+	}
+}
+
+func TestListLabelPickerColors(t *testing.T) {
+	opts := labelOptions(t, t.TempDir(), map[string]string{"ui": "#00aa00"})
+	opts.Poller = newFakePoller()
+	m := mustNew(t, opts)
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	m.Update(pollerMsg{Snapshot: listSnapshot()})
+	view := func(k string) string {
+		_, cmd := m.Update(key(k))
+		m.Update(cmd())
+		defer m.Update(CloseDialogMsg{})
+		return m.topDialog().View(80)
+	}
+	got := view("L")
+	auto := m.labels.store.Colors([]string{"backend", "bug"})
+	const keys = "[j/k] move  [enter] select  [esc] cancel"
+	want := "Label filter\n\n› all labels\n  " + colored(strconv.Itoa(auto["backend"]), "Backend") +
+		"\n  " + colored(strconv.Itoa(auto["bug"]), "bug") + "\n  " + colored("#00aa00", "ui") + "\n\n" + keys
+	if got != want {
+		t.Errorf("label picker = %q, want %q", got, want)
+	}
+	if plain := ansi.Strip(got); plain != "Label filter\n\n› all labels\n  Backend\n  bug\n  ui\n\n"+keys {
+		t.Errorf("plain label picker = %q", plain)
+	}
+	if got := view("u"); got != ansi.Strip(got) {
+		t.Errorf("the author picker has colors: %q", got)
 	}
 }

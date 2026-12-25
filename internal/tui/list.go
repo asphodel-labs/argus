@@ -730,8 +730,11 @@ func (m *Model) handleListAction(a keymap.Action) tea.Cmd {
 		l.rebuild()
 		m.status.LabelSort = l.labelSort
 	case keymap.ActLabelFilter:
-		return PushDialog(newFilterPicker("Label filter", "all labels", l.labels(), l.filters.Label,
-			func(v string) tea.Msg { return labelFilterMsg{name: v} }))
+		names := l.labels()
+		d := newFilterPicker("Label filter", "all labels", names, l.filters.Label,
+			func(v string) tea.Msg { return labelFilterMsg{name: v} })
+		copy(d.shown[1:], m.labels.render(names))
+		return PushDialog(d)
 	case keymap.ActLoadMore:
 		return m.loadMore()
 	}
@@ -769,14 +772,16 @@ const pickerRows = 12
 // with the text all, clears the filter. pick makes the message of the
 // chosen value.
 type filterPicker struct {
-	title, all string
-	entries    []string
-	cursor     int
-	pick       func(string) tea.Msg
+	title   string
+	entries []string
+	// shown holds the text of each entry in the view.
+	shown  []string
+	cursor int
+	pick   func(string) tea.Msg
 }
 
 func newFilterPicker(title, all string, values []string, current string, pick func(string) tea.Msg) *filterPicker {
-	d := &filterPicker{title: title, all: all, entries: append([]string{""}, values...), pick: pick}
+	d := &filterPicker{title: title, entries: append([]string{""}, values...), shown: append([]string{all}, values...), pick: pick}
 	if i := slices.IndexFunc(d.entries, func(a string) bool { return strings.EqualFold(a, current) }); i > 0 {
 		d.cursor = i
 	}
@@ -803,15 +808,11 @@ func (d *filterPicker) View(int) string {
 	start := max(min(d.cursor-pickerRows/2, len(d.entries)-pickerRows), 0)
 	end := min(start+pickerRows, len(d.entries))
 	for i := start; i < end; i++ {
-		a := d.entries[i]
-		if a == "" {
-			a = d.all
-		}
 		marker := "  "
 		if i == d.cursor {
 			marker = "› "
 		}
-		lines = append(lines, marker+a)
+		lines = append(lines, marker+d.shown[i])
 	}
 	lines = append(lines, "", "[j/k] move  [enter] select  [esc] cancel")
 	return strings.Join(lines, "\n")

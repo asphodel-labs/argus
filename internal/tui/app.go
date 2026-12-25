@@ -140,6 +140,11 @@ type Options struct {
 	// and "xdg-open" on other systems when empty.
 	OpenCommand string
 	Styles      Styles
+	// LabelConfig is the result of ParseLabelColors.
+	LabelConfig map[string]string
+	// LabelStore gives the color of a label that LabelConfig does not have.
+	// Without it such a label has no color.
+	LabelStore LabelStore
 	// Keymap holds the key bindings. It is keymap.Default when nil.
 	Keymap *keymap.Keymap
 	// Me is the login of the user. It drives the derived PR status.
@@ -174,6 +179,7 @@ type Model struct {
 	// pbcopy is true on macOS. Then the y key also runs pbcopy.
 	pbcopy bool
 	styles Styles
+	labels labelColors
 	// keys is the key engine: the keymap and the pending prefix.
 	keys keymap.Engine
 	// findQuery is the last query of the PR finder. find_next and
@@ -242,6 +248,7 @@ func New(opts Options) (*Model, error) {
 		notifier:  opts.Notifier,
 		detailer:  opts.Detail,
 		styles:    opts.Styles,
+		labels:    labelColors{config: opts.LabelConfig, store: opts.LabelStore},
 		keys:      keymap.NewEngine(km),
 		width:     80,
 		height:    24,
@@ -250,6 +257,7 @@ func New(opts Options) (*Model, error) {
 
 		reviewing: map[string]bool{},
 	}
+	m.detail.labels = m.labels
 	m.resize()
 	m.cache = opts.Cache
 	if opts.Saved != nil {

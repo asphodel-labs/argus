@@ -92,6 +92,10 @@ quiet_hours = "22:00-08:00"
 [colors]
 approved = "2"
 
+[label_colors]
+bug = "196"
+"good first issue" = "#00aa00"   # a name with spaces needs quotes
+
 [[commands]]
 name = "checkout"
 key = "C"
@@ -113,6 +117,7 @@ run = "gh pr checkout {{.Number}}"
 | `[repos]` | empty | The clone path for one repo, if it is not under `repo_root`. |
 | `[owners]` | empty | A root directory for all repos of one owner. argus looks for a clone at `<dir>/<repo>`. The owner name ignores case. |
 | `[colors]` | ANSI colors | Color overrides. |
+| `[label_colors]` | automatic | The colors of PR labels by label name. See [Label colors](#label-colors). |
 | `[[commands]]` | empty | Custom commands. See [Custom commands](#custom-commands). |
 | `[stats_hook]` | empty | A shell command that gets the PR counts after a refresh. See [Stats hook](#stats-hook). |
 
@@ -121,6 +126,15 @@ A path that starts with `~/` is relative to your home directory.
 
 The color names are `failed`, `changes`, `reply`, `draft`, `conflict`, `pending`, `approved`, `accent`, `error`, `muted`, `selection`, `mark_new`, `mark_activity`, and `mark_commits`.
 A color value is an ANSI number from 0 to 255 or `#rrggbb`. argus stops with an error for an unknown name or a bad value.
+
+### Label colors
+
+The Overview tab and the label filter picker (`L`) show each label name in its color.
+`[label_colors]` sets the color of a label. The value is a quoted ANSI number from 0 to 255 or `#rrggbb`. Label names ignore case. Put a name with spaces in quotes.
+argus stops with an error for a bad value, and for two names that differ only in case.
+
+A label that is not in `[label_colors]` gets an automatic color: the color of a fixed palette that the fewest labels use. The label keeps this color, and it is the same in all repos.
+argus saves the automatic colors in `label-colors.json` on each computer, so a label can have another color on another computer. To choose the color yourself, use `[label_colors]`.
 
 ## PR status
 
@@ -641,6 +655,7 @@ argus keeps its state in `~/.local/state/argus/`:
 |---|---|
 | `seen.json` | The PR state of the last refresh. The notifications compare against it. |
 | `merge-methods.json` | The last merge method for each repo. |
+| `label-colors.json` | The automatic color of each label, by lowercase name. See [Label colors](#label-colors). |
 | `pr-<owner>+<repo>+<n>.md` | The revdiff annotations of a review that is not submitted. |
 | `pr-<owner>+<repo>+<n>.body.md` | The PR body for revdiff. |
 | `pr-<owner>+<repo>+<n>.review.json` | The pending review of a submit, and the id, path, lines, and text of each draft comment that argus added to it. |

@@ -93,6 +93,7 @@ type detailPane struct {
 	me     string
 	now    func() time.Time
 	styles Styles
+	labels labelColors
 
 	cache    map[string]detailEntry
 	finished int
@@ -914,7 +915,7 @@ func (b *detailBuilder) overview(pr model.PR) {
 		pr.Repo.FullName(), pr.Number, pr.Author.Login, pr.BaseRef)))
 	b.add(updatedLine(pr.UpdatedAt, b.d.now()))
 	if len(pr.Labels) > 0 {
-		b.add("Labels: " + strings.Join(pr.Labels, ", "))
+		b.add("Labels: " + strings.Join(b.d.labels.render(pr.Labels), ", "))
 	}
 	b.add("Reviews: " + b.reviewsLine(pr))
 	if line := peopleLine(pr); line != "" {

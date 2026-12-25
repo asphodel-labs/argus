@@ -22,7 +22,7 @@ See `README.md` for the features and `docs/plans/` for the design.
 - `internal/poller`: the poll loop, the full refresh, and the snapshot diff to events. It has no TUI imports.
 - `internal/notify`: send events with `agtermctl notify`, and keep `seen.json`.
 - `internal/stats`: count the review, waiting, and ready PRs of a snapshot, and run the `[stats_hook]` command when a count changes.
-- `internal/state`: the last merge method for each repo.
+- `internal/state`: the last merge method for each repo, the automatic label colors, and the PR cache.
 - `internal/review`: worktree setup and cleanup, the revdiff overlay, the annotation parser, and the hunk check.
 - `internal/commands`: run the custom commands of the config in the clone, in background or overlay mode.
 - `internal/launch`: the Claude session through `agtermctl session new`, the open-session check, and the PR link parser of `argus pr`.

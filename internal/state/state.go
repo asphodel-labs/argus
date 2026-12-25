@@ -1,5 +1,5 @@
 // Package state keeps the small user state of argus between runs: the
-// last merge method for each repository.
+// last merge method for each repository, the label colors, and the PR cache.
 package state
 
 import (
@@ -72,24 +72,24 @@ func (s *Store) SetMergeMethod(repo string, method model.MergeMethod) error {
 // writeAtomic writes a temporary file in the directory of path and renames
 // it to path.
 func writeAtomic(path string, data []byte) error {
-	dir := filepath.Dir(path)
+	dir, name := filepath.Split(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create state directory: %w", err)
 	}
-	tmp, err := os.CreateTemp(dir, ".merge-methods-*.json")
+	tmp, err := os.CreateTemp(dir, "."+name+"-*")
 	if err != nil {
-		return fmt.Errorf("write merge methods: %w", err)
+		return fmt.Errorf("write %s: %w", name, err)
 	}
 	defer os.Remove(tmp.Name()) // no effect after the rename
 	if _, err := tmp.Write(data); err != nil {
 		tmp.Close()
-		return fmt.Errorf("write merge methods: %w", err)
+		return fmt.Errorf("write %s: %w", name, err)
 	}
 	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("write merge methods: %w", err)
+		return fmt.Errorf("write %s: %w", name, err)
 	}
 	if err := os.Rename(tmp.Name(), path); err != nil {
-		return fmt.Errorf("write merge methods: %w", err)
+		return fmt.Errorf("write %s: %w", name, err)
 	}
 	return nil
 }

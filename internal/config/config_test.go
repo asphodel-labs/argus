@@ -107,12 +107,34 @@ failed = "#ff0000"
 			"acme/api": filepath.Join(home, "work", "api"),
 			"acme/web": "/opt/web",
 		},
-		Owners:     map[string]string{"globex": filepath.Join(home, "sources", "globex")},
-		Colors:     map[string]string{"approved": "2", "failed": "#ff0000"},
-		QuietHours: QuietHours{Start: 22 * 60, End: 8*60 + 30},
+		Owners:      map[string]string{"globex": filepath.Join(home, "sources", "globex")},
+		Colors:      map[string]string{"approved": "2", "failed": "#ff0000"},
+		LabelColors: map[string]string{},
+		QuietHours:  QuietHours{Start: 22 * 60, End: 8*60 + 30},
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("Load =\n%+v\nwant\n%+v", cfg, want)
+	}
+}
+
+func TestLoadLabelColors(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	cfg, err := Load(writeConfig(t, `
+[colors]
+approved = "2"
+
+[label_colors]
+Bug = "196"
+"good first issue" = "#00aa00"
+`))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if want := map[string]string{"Bug": "196", "good first issue": "#00aa00"}; !reflect.DeepEqual(cfg.LabelColors, want) {
+		t.Errorf("LabelColors = %v, want %v", cfg.LabelColors, want)
+	}
+	if want := map[string]string{"approved": "2"}; !reflect.DeepEqual(cfg.Colors, want) {
+		t.Errorf("Colors = %v, want %v", cfg.Colors, want)
 	}
 }
 

@@ -62,6 +62,8 @@ type Config struct {
 	// of that owner is at <dir>/<repo>.
 	Owners map[string]string
 	Colors map[string]string
+	// LabelColors maps a label name to its color.
+	LabelColors map[string]string
 	// Commands holds the custom commands of the [[commands]] tables.
 	Commands []Command
 	// QuietHours is the daily period with no desktop notifications.
@@ -228,6 +230,7 @@ type fileConfig struct {
 	Repos           map[string]string `toml:"repos"`
 	Owners          map[string]string `toml:"owners"`
 	Colors          map[string]string `toml:"colors"`
+	LabelColors     map[string]string `toml:"label_colors"`
 	Commands        []fileCommand     `toml:"commands"`
 	QuietHours      string            `toml:"quiet_hours"`
 	StatsHook       fileStatsHook     `toml:"stats_hook"`
@@ -274,6 +277,7 @@ func Load(path string) (*Config, error) {
 		Repos:           map[string]string{},
 		Owners:          map[string]string{},
 		Colors:          map[string]string{},
+		LabelColors:     map[string]string{},
 	}
 	if err := parseDuration("refresh_interval", fc.RefreshInterval, &cfg.RefreshInterval); err != nil {
 		return nil, err
@@ -305,6 +309,9 @@ func Load(path string) (*Config, error) {
 	}
 	for name, color := range fc.Colors {
 		cfg.Colors[name] = color
+	}
+	for name, color := range fc.LabelColors {
+		cfg.LabelColors[name] = color
 	}
 	cmds, err := parseCommands(fc.Commands)
 	if err != nil {

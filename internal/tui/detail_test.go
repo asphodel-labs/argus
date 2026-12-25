@@ -2324,3 +2324,32 @@ func TestOverviewChangesOverLimit(t *testing.T) {
 		press(m, "w")
 	}
 }
+
+func TestDetailLabelColors(t *testing.T) {
+	m := mustNew(t, labelOptions(t, t.TempDir(), map[string]string{"ui": "#00aa00"}))
+	m.Update(tea.WindowSizeMsg{Width: 160, Height: 80})
+	labelsLine := func(pr model.PR) string {
+		m.detail.cache[pr.ID] = detailEntry{pr: pr}
+		m.detail.selectPR(pr)
+		m.detail.setTab(tabOverview)
+		i := slices.IndexFunc(m.detail.lines, func(l string) bool { return strings.HasPrefix(l, "Labels: ") })
+		if i < 0 {
+			t.Fatalf("no labels line in %q", m.detail.lines)
+		}
+		return m.detail.lines[i]
+	}
+	first := labelsLine(testPR("A", "acme/api", 1, "One", "bob", labeled("Bug", "ui", "docs")))
+	auto := m.labels.store.Colors([]string{"bug", "docs"})
+	bug, docs := strconv.Itoa(auto["bug"]), strconv.Itoa(auto["docs"])
+	if want := "Labels: " + colored(bug, "Bug") + ", " + colored("#00aa00", "ui") + ", " + colored(docs, "docs"); first != want {
+		t.Errorf("labels line = %q, want %q", first, want)
+	}
+	if got := ansi.Strip(first); got != "Labels: Bug, ui, docs" {
+		t.Errorf("plain labels line = %q", got)
+	}
+	// The same label in another repository.
+	second := labelsLine(testPR("B", "acme/web", 2, "Two", "bob", labeled("bug")))
+	if want := "Labels: " + colored(bug, "bug"); second != want {
+		t.Errorf("labels line = %q, want %q", second, want)
+	}
+}

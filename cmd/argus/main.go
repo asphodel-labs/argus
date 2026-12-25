@@ -74,6 +74,10 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("config %s: %w", *configPath, err)
 	}
+	labelColors, err := tui.ParseLabelColors(cfg.LabelColors)
+	if err != nil {
+		return fmt.Errorf("config %s: %w", *configPath, err)
+	}
 	stateDir, err := stateDir()
 	if err != nil {
 		return err
@@ -132,6 +136,7 @@ func run() error {
 		Search: client, Orgs: cfg.Orgs, GitHub: client, Merges: merges, Runner: execx.Exec{}, Cloner: worktrees, Reviewer: reviewer, Launcher: launcher,
 		Commands: cfg.Commands, Commander: commander, LogViewer: commander,
 		Me: cfg.User, BotLogins: cfg.BotLogins, Keymap: km,
+		LabelConfig: labelColors, LabelStore: state.OpenLabelColors(stateDir, tui.LabelPalette, labelColors),
 	})
 	if err != nil {
 		return fmt.Errorf("config %s: %w", *configPath, err)
